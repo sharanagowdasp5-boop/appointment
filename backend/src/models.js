@@ -1,0 +1,137 @@
+import mongoose from "mongoose";
+
+const { Schema, model } = mongoose;
+const options = { timestamps: true, versionKey: false };
+
+const userSchema = new Schema({
+  name: { type: String, required: true, trim: true, maxlength: 80 },
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
+  passwordHash: { type: String, required: true, select: false },
+  role: { type: String, enum: ["patient", "doctor", "admin"], default: "patient", required: true },
+  isActive: { type: Boolean, default: true },
+}, options);
+
+const patientSchema = new Schema({
+  user: { type: Schema.Types.ObjectId, ref: "User", required: true, unique: true },
+  phone: { type: String, trim: true, maxlength: 30 },
+  dateOfBirth: Date,
+  emergencyContact: { name: String, phone: String, relationship: String },
+}, options);
+
+const hospitalSchema = new Schema({
+  name: { type: String, required: true, trim: true, maxlength: 120 },
+  address: { line1: String, line2: String, city: String, region: String, postalCode: String, country: String },
+  phone: { type: String, trim: true },
+  email: { type: String, lowercase: true, trim: true },
+  description: { type: String, maxlength: 1000 },
+  timeZone: { type: String, default: "Asia/Kolkata", maxlength: 80 },
+  isActive: { type: Boolean, default: true },
+}, options);
+
+const departmentSchema = new Schema({
+  name: { type: String, required: true, trim: true, maxlength: 100 },
+  description: { type: String, maxlength: 1000 },
+  hospital: { type: Schema.Types.ObjectId, ref: "Hospital", required: true },
+  isActive: { type: Boolean, default: true },
+}, options);
+departmentSchema.index({ hospital: 1, name: 1 }, { unique: true });
+
+const doctorSchema = new Schema({
+  user: { type: Schema.Types.ObjectId, ref: "User", unique: true, sparse: true },
+  name: { type: String, required: true, trim: true, maxlength: 100 },
+  image: { type: String, default: "" },
+  speciality: { type: String, required: true, trim: true, maxlength: 100, index: true },
+  department: { type: Schema.Types.ObjectId, ref: "Department" },
+  hospital: { type: Schema.Types.ObjectId, ref: "Hospital" },
+  degree: { type: String, trim: true, maxlength: 120 },
+  experience: { type: String, trim: true, maxlength: 80 },
+  about: { type: String, maxlength: 2000 },
+  fees: { type: Number, min: 0, default: 75 },
+  rating: { type: Number, min: 0, max: 5, default: 4.8 },
+  isActive: { type: Boolean, default: true, index: true },
+}, options);
+
+const appointmentSchema = new Schema({
+  patient: { type: Schema.Types.ObjectId, ref: "Patient", required: true, index: true },
+  doctor: { type: Schema.Types.ObjectId, ref: "Doctor", required: true, index: true },
+  hospital: { type: Schema.Types.ObjectId, ref: "Hospital" },
+  department: { type: Schema.Types.ObjectId, ref: "Department" },
+  date: { type: Date, required: true, index: true },
+  slot: { type: String, required: true, trim: true },
+  status: { type: String, enum: ["pending", "confirmed", "completed", "cancelled"], default: "confirmed", index: true },
+  visitType: { type: String, enum: ["in-person", "online"], default: "in-person" },
+  amount: { type: Number, required: true, min: 0 },
+  paymentStatus: { type: String, enum: ["unpaid", "pending", "paid", "refunded"], default: "unpaid" },
+  activeSlotKey: { type: String, unique: true, sparse: true },
+  notes: { type: String, maxlength: 500, select: false },
+}, options);
+appointmentSchema.index({ patient: 1, date: -1 });
+
+const availabilitySchema = new Schema({
+  doctor: { type: Schema.Types.ObjectId, ref: "Doctor", required: true },
+  date: { type: Date, required: true },
+  slots: [{
+    startAt: { type: String, required: true },
+    isBooked: { type: Boolean, default: false },
+    appointment: { type: Schema.Types.ObjectId, ref: "Appointment", default: null },
+  }],
+}, options);
+availabilitySchema.index({ doctor: 1, date: 1 }, { unique: true });
+
+const paymentSchema = new Schema({
+  appointment: { type: Schema.Types.ObjectId, ref: "Appointment", required: true, index: true },
+  patient: { type: Schema.Types.ObjectId, ref: "Patient", required: true },
+  provider: { type: String, enum: ["razorpay"], default: "razorpay" },
+  providerOrderId: { type: String, unique: true, sparse: true },
+  providerPaymentId: { type: String, unique: true, sparse: true },
+  amount: { type: Number, required: true, min: 0 },
+  currency: { type: String, default: "INR" },
+  status: { type: String, enum: ["created", "paid", "failed", "refunded"], default: "created" },
+}, options);
+
+const medicalRecordSchema = new Schema({
+  patient: { type: Schema.Types.ObjectId, ref: "Patient", required: true, index: true },
+  doctor: { type: Schema.Types.ObjectId, ref: "Doctor" },
+  appointment: { type: Schema.Types.ObjectId, ref: "Appointment" },
+  recordType: { type: String, enum: ["note", "prescription", "lab-result", "document"], required: true },
+  title: { type: String, required: true, maxlength: 160 },
+  content: { type: String, required: true, maxlength: 10000, select: false },
+  createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+}, options);
+
+const notificationSchema = new Schema({
+  user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  type: { type: String, enum: ["appointment", "payment", "system"], default: "system" },
+  title: { type: String, required: true, maxlength: 160 },
+  message: { type: String, required: true, maxlength: 500 },
+  readAt: Date,
+  appointment: { type: Schema.Types.ObjectId, ref: "Appointment" },
+}, options);
+
+const reviewSchema = new Schema({
+  patient: { type: Schema.Types.ObjectId, ref: "Patient", required: true },
+  doctor: { type: Schema.Types.ObjectId, ref: "Doctor", required: true },
+  appointment: { type: Schema.Types.ObjectId, ref: "Appointment", required: true, unique: true },
+  rating: { type: Number, required: true, min: 1, max: 5 },
+  comment: { type: String, maxlength: 1000, trim: true },
+}, options);
+
+const chatHistorySchema = new Schema({
+  user: { type: Schema.Types.ObjectId, ref: "User", index: true },
+  category: { type: String, enum: ["booking", "directory", "hospital", "general"], default: "general" },
+  messageCount: { type: Number, default: 0 },
+  lastUsedAt: { type: Date, default: Date.now },
+}, options);
+
+export const User = mongoose.models.User || model("User", userSchema);
+export const Patient = mongoose.models.Patient || model("Patient", patientSchema);
+export const Doctor = mongoose.models.Doctor || model("Doctor", doctorSchema);
+export const Hospital = mongoose.models.Hospital || model("Hospital", hospitalSchema);
+export const Department = mongoose.models.Department || model("Department", departmentSchema);
+export const Appointment = mongoose.models.Appointment || model("Appointment", appointmentSchema);
+export const DoctorAvailability = mongoose.models.DoctorAvailability || model("DoctorAvailability", availabilitySchema);
+export const Payment = mongoose.models.Payment || model("Payment", paymentSchema);
+export const MedicalRecord = mongoose.models.MedicalRecord || model("MedicalRecord", medicalRecordSchema);
+export const Notification = mongoose.models.Notification || model("Notification", notificationSchema);
+export const Review = mongoose.models.Review || model("Review", reviewSchema);
+export const ChatHistory = mongoose.models.ChatHistory || model("ChatHistory", chatHistorySchema);
