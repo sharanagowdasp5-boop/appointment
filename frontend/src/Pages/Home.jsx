@@ -1,34 +1,45 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
+import { commonSpecialties } from "../lib/specialties";
 
-const departments = [
-  { name: "Primary care", speciality: "General physician", icon: "✚", tint: "mint" },
-  { name: "Cardiology", speciality: "Cardiologist", icon: "♡", tint: "rose" },
-  { name: "Dermatology", speciality: "Dermatologist", icon: "✳", tint: "lilac" },
-  { name: "Pediatrics", speciality: "Pediatrician", icon: "☼", tint: "yellow" },
-  { name: "Neurology", speciality: "Neurologist", icon: "⌘", tint: "blue" },
-  { name: "Women's health", speciality: "Gynecologist", icon: "✿", tint: "peach" },
-];
+const specialtyIcons = ["✚", "♡", "✳", "☼", "⌘", "✿"];
+const specialtyTints = ["mint", "rose", "lilac", "yellow", "blue", "peach"];
 
 export default function Home() {
   const navigate = useNavigate();
   const [doctors, setDoctors] = useState([]);
+  const [specialities, setSpecialities] = useState(commonSpecialties);
+  const [specialityError, setSpecialityError] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api("/doctors?limit=4")
+    api("/doctors?limit=100")
       .then(({ doctors: results }) => { setDoctors(results || []); setError(""); })
       .catch((requestError) => { setDoctors([]); setError(requestError.message); })
       .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api("/specializations")
+      .then(({ specializations: results }) => {
+        if (!active) return;
+        const names = (results || []).map((item) => item.name).filter(Boolean);
+        setSpecialities([...new Set([...names, ...commonSpecialties])].sort());
+        setSpecialityError("");
+      })
+      .catch((requestError) => { if (active) setSpecialityError(requestError.message); });
+    return () => { active = false; };
   }, []);
 
   const submitSearch = (event) => {
     event.preventDefault();
     navigate(`/doctors${search.trim() ? `?q=${encodeURIComponent(search.trim())}` : ""}`);
   };
+  const displayedSpecialities = [...new Set([...doctors.map((doctor) => doctor.speciality).filter(Boolean), ...specialities])].slice(0, 6);
 
   return (
     <div className="home-page">
@@ -43,8 +54,8 @@ export default function Home() {
             <button type="submit" className="button button-primary">Find care <span>→</span></button>
           </form>
           <div className="hero-proof">
-            <div className="proof-avatars"><span>DR</span><span>MK</span><span>AL</span></div>
-            <p><strong>4.9/5</strong> from 2,400+ patient reviews</p>
+            <div className="proof-avatars"><span>✓</span><span>✚</span><span>♡</span></div>
+            <p><strong>Care when you need it</strong> from a team you can trust</p>
           </div>
         </div>
         <div className="hero-visual">
@@ -54,7 +65,7 @@ export default function Home() {
             <span className="doctor-emoji">👩🏽‍⚕️</span>
           </div>
           <div className="floating-card card-availability"><span className="availability-icon">✓</span><span><strong>Appointments made easy</strong><small>Care on your schedule</small></span></div>
-          <div className="floating-card card-rating"><span className="rating-star">★</span><span><strong>4.9 <small>/ 5.0</small></strong><small>Patient satisfaction</small></span></div>
+          <div className="floating-card card-rating"><span className="rating-star">✓</span><span><strong>Thoughtful care</strong><small>Personalized attention</small></span></div>
           <div className="hero-sparkle sparkle-a">✦</div><div className="hero-sparkle sparkle-b">✧</div>
         </div>
       </section>
@@ -65,12 +76,13 @@ export default function Home() {
           <button className="text-link" onClick={() => navigate("/doctors")}>View all specialists <span>→</span></button>
         </div>
         <div className="department-grid">
-          {departments.map((item) => (
-            <button className="department-card" key={item.name} onClick={() => navigate(`/doctors/${encodeURIComponent(item.speciality)}`)}>
-              <span className={`department-icon ${item.tint}`}>{item.icon}</span><strong>{item.name}</strong><span className="department-arrow">↗</span>
+          {displayedSpecialities.map((speciality, index) => (
+            <button className="department-card" key={speciality} style={{ animationDelay: `${index * 55}ms` }} onClick={() => navigate(`/doctors/${encodeURIComponent(speciality)}`)}>
+              <span className={`department-icon ${specialtyTints[index]}`}>{specialtyIcons[index]}</span><strong>{speciality}</strong><span className="department-arrow">↗</span>
             </button>
           ))}
         </div>
+        {specialityError && <p className="specialty-data-note" role="status">Showing common specialties while live options are unavailable. {specialityError}</p>}
       </section>
 
       <section className="section-block doctors-section">
@@ -83,7 +95,7 @@ export default function Home() {
             {doctors.slice(0, 4).map((doctor) => (
               <button className="doctor-card" key={doctor._id} onClick={() => navigate(`/appointment/${doctor._id}`)}>
                 <div className="doctor-photo-wrap"><img src={doctor.image} alt={doctor.name} /><span className="availability-tag"><i /> Available</span></div>
-                <div className="doctor-card-content"><div className="doctor-name-row"><strong>{doctor.name}</strong><span className="doctor-rating">★ {doctor.rating || "4.9"}</span></div><p>{doctor.speciality}</p><div className="doctor-card-foot"><span>{doctor.experience || "Experienced specialist"}</span><span className="card-arrow">↗</span></div></div>
+                <div className="doctor-card-content"><div className="doctor-name-row"><strong>{doctor.name}</strong>{doctor.rating > 0 && <span className="doctor-rating">★ {doctor.rating}</span>}</div><p>{doctor.speciality}</p><div className="doctor-card-foot"><span>{doctor.experience || "Experienced specialist"}</span><span className="card-arrow">↗</span></div></div>
               </button>
             ))}
           </div>

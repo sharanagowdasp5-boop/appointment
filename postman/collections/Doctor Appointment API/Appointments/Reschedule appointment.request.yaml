@@ -1,0 +1,16 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/api/appointments/:id/reschedule'
+order: 6000
+pathVariables:
+  - key: id
+    value: '{{appointmentId}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "date": "2026-12-11",
+      "slot": "10:00"
+    }

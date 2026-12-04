@@ -1,0 +1,32 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/api/admin/hospitals'
+order: 2000
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "City Care Hospital",
+      "description": "Multi-speciality hospital with 24x7 emergency care.",
+      "phone": "+911123456789",
+      "emergencyPhone": "+911123456700",
+      "email": "info@citycare.example.com",
+      "workingHours": "Mon-Sat 08:00-20:00",
+      "socialLinks": {
+        "facebook": "https://facebook.com/citycare",
+        "instagram": "https://instagram.com/citycare",
+        "linkedin": "https://linkedin.com/company/citycare"
+      },
+      "contactDetailsVerified": true,
+      "timeZone": "Asia/Kolkata",
+      "address": {
+        "line1": "12 MG Road",
+        "line2": "Near Central Park",
+        "city": "Bengaluru",
+        "region": "Karnataka",
+        "postalCode": "560001",
+        "country": "India"
+      }
+    }

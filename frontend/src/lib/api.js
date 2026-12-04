@@ -1,20 +1,33 @@
-const API_URL = import.meta.env.VITE_API_URL || "";
+import axios from "axios";
+
+const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+const client = axios.create({
+  baseURL: `${API_URL}/api`,
+  timeout: 20000,
+});
+
+client.interceptors.request.use((config) => {
+  const token = localStorage.getItem("medibook-token");
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
 
 export async function api(path, options = {}) {
-  const token = localStorage.getItem("medibook-token");
-  const response = await fetch(`${API_URL}/api${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(payload.message || "We couldn't complete your request. Please try again.");
+  const { method = "GET", body, headers, ...config } = options;
+  try {
+    const response = await client.request({
+      ...config,
+      url: path,
+      method,
+      data: typeof body === "string" ? JSON.parse(body) : body,
+      headers,
+    });
+    return response.data;
+  } catch (error) {
+    const message = error.response?.data?.message
+      || (error.request ? "The API is unavailable. Check your connection and try again." : "We couldn't complete your request. Please try again.");
+    throw new Error(message);
   }
-  return payload;
 }
 
 export function formatDate(date) {

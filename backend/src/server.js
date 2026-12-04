@@ -1,21 +1,28 @@
 import "dotenv/config";
 import express from "express";
+import http from "node:http";
 import os from "node:os";
+import { Server as SocketServer } from "socket.io";
+import jwt from "jsonwebtoken";
 import cors from "cors";
 import helmet from "helmet";
 import mongoose from "mongoose";
 import { rateLimit } from "express-rate-limit";
+import { connectDB } from "../config/db.js";
 import authRouter from "./routes/auth.js";
 import doctorsRouter, { hospitalsRouter } from "./routes/doctors.js";
 import appointmentsRouter, { notificationsRouter } from "./routes/appointments.js";
 import paymentsRouter from "./routes/payments.js";
 import assistantRouter from "./routes/assistant.js";
+import newsletterRouter from "./routes/newsletter.js";
 import medicalRecordsRouter, { reviewsRouter } from "./routes/records.js";
-import { adminRouter, departmentRouter } from "./routes/management.js";
+import { adminRouter, departmentRouter, specializationRouter } from "./routes/management.js";
 import { errorHandler, notFound } from "./middleware.js";
+import emergencyRouter from "./routes/emergency.js";
+import familyRouter from "./routes/family.js";
 
-if (!process.env.MONGODB_URI || !process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-  throw new Error("Set MONGODB_URI and a JWT_SECRET of at least 32 characters before starting the API.");
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+  throw new Error("Set a JWT_SECRET of at least 32 characters before starting the API.");
 }
 
 const app = express();
@@ -28,6 +35,25 @@ if (process.env.NODE_ENV !== "production") {
     }
   }
 }
+const httpServer = http.createServer(app);
+const io = new SocketServer(httpServer, {
+  cors: { origin: allowedOrigins, credentials: true },
+});
+app.locals.io = io;
+io.use((socket, next) => {
+  try {
+    const token = socket.handshake.auth?.token;
+    const claims = jwt.verify(token, process.env.JWT_SECRET);
+    socket.user = claims;
+    return next();
+  } catch {
+    return next(new Error("Authentication required."));
+  }
+});
+io.on("connection", (socket) => {
+  socket.join(socket.user.sub);
+  if (["admin", "super_admin", "hospital_admin", "receptionist"].includes(socket.user.role)) socket.join("staff");
+});
 app.disable("x-powered-by");
 app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
 app.use(helmet());
@@ -43,31 +69,52 @@ app.use(cors({
 app.use(express.json({ limit: "20kb" }));
 app.use("/api", rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: "draft-7", legacyHeaders: false }));
 
-app.get("/api/health", (_request, response) => response.json({ status: "ok", database: mongoose.connection.readyState === 1 ? "connected" : "disconnected" }));
+app.get("/", (_request, response) => response.send("Hospital Appointment Backend Running"));
+app.get("/api/health", (_request, response) => {
+  const connected = mongoose.connection.readyState === 1;
+  return response.status(connected ? 200 : 503).json({
+    status: connected ? "ok" : "unavailable",
+    database: connected ? "connected" : "disconnected",
+  });
+});
 app.use("/api/auth", authRouter);
 app.use("/api/doctors", doctorsRouter);
 app.use("/api/hospitals", hospitalsRouter);
 app.use("/api/departments", departmentRouter);
+app.use("/api/specializations", specializationRouter);
 app.use("/api/appointments", appointmentsRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/payments", paymentsRouter);
 app.use("/api/assistant", rateLimit({ windowMs: 60 * 1000, limit: 12, standardHeaders: "draft-7", legacyHeaders: false }), assistantRouter);
+app.use("/api/newsletter", newsletterRouter);
 app.use("/api/medical-records", medicalRecordsRouter);
 app.use("/api/reviews", reviewsRouter);
 app.use("/api/admin", adminRouter);
+app.use("/api/emergency", emergencyRouter);
+app.use("/api/family", familyRouter);
 app.use(notFound);
 app.use(errorHandler);
 
 const port = Number(process.env.PORT) || 4000;
-await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
-await Promise.all(Object.values(mongoose.models).map((registeredModel) => registeredModel.createIndexes()));
-const server = app.listen(port, () => console.log(`MediBook API listening on http://localhost:${port}`));
 
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, () => {
-    server.close(async () => {
-      await mongoose.disconnect();
-      process.exit(0);
-    });
-  });
-}
+const startServer = async () => {
+  try {
+    await connectDB();
+    await Promise.all(Object.values(mongoose.models).map((registeredModel) => registeredModel.createIndexes()));
+    const server = httpServer.listen(port, () => console.log(`MediBook API listening on http://localhost:${port}`));
+
+    for (const signal of ["SIGINT", "SIGTERM"]) {
+      process.on(signal, () => {
+        server.close(async () => {
+          await mongoose.disconnect();
+          process.exit(0);
+        });
+      });
+    }
+  } catch (error) {
+    console.error("API startup failed:", error);
+    process.exit(1);
+  }
+};
+
+startServer();

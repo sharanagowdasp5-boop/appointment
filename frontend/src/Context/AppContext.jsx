@@ -1,5 +1,4 @@
 import { createContext, useContext, useMemo, useState } from "react";
-import { doctors } from "../assets/assets";
 
 const AppContext = createContext(null);
 
@@ -18,7 +17,7 @@ export function AppProvider({ children }) {
     setUser(null);
   };
 
-  const value = useMemo(() => ({ doctors, user, setUser, signOut }), [user]);
+  const value = useMemo(() => ({ user, setUser, signOut }), [user]);
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 

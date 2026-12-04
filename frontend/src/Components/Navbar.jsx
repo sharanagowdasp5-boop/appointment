@@ -1,5 +1,6 @@
 import { NavLink, useNavigate } from "react-router-dom";
 import { useApp } from "../Context/AppContext";
+import LogoMark from "./LogoMark";
 
 export default function Navbar() {
   const { user, signOut } = useApp();
@@ -21,7 +22,7 @@ export default function Navbar() {
     <>
       <aside className="sidebar">
         <NavLink className="brand" to="/" aria-label="MediBook home">
-          <span className="brand-mark">m<span>+</span></span>
+          <LogoMark className="brand-mark" />
           <span className="brand-name">medibook<span>care</span></span>
         </NavLink>
         <div className="sidebar-label">MENU</div>
@@ -35,6 +36,12 @@ export default function Navbar() {
           <NavLink to="/about" className={({ isActive }) => `side-link${isActive ? " active" : ""}`}>
             <span className="side-icon" aria-hidden="true">✦</span>About us
           </NavLink>
+          <NavLink to="/emergency" className={({ isActive }) => `side-link emergency-link${isActive ? " active" : ""}`}>
+            <span className="side-icon" aria-hidden="true">!</span>Emergency
+          </NavLink>
+          {user && <NavLink to="/profile" className={({ isActive }) => `side-link${isActive ? " active" : ""}`}>
+            <span className="side-icon" aria-hidden="true">◎</span>My profile
+          </NavLink>}
         </nav>
         <div className="sidebar-spacer" />
         <div className="sidebar-help">

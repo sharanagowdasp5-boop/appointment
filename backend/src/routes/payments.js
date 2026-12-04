@@ -18,6 +18,7 @@ router.post("/order", validate(z.object({ appointmentId: z.string().regex(/^[a-f
   const appointment = await Appointment.findOne({ _id: request.body.appointmentId, patient: request.patient._id });
   if (!appointment) throw new AppError(404, "Appointment was not found.");
   if (appointment.status === "cancelled" || appointment.status === "completed") throw new AppError(400, "This appointment can’t be paid.");
+  if (appointment.status !== "confirmed") throw new AppError(400, "Wait for the doctor to confirm this appointment before paying.");
   if (appointment.paymentStatus === "paid") throw new AppError(409, "This appointment has already been paid.");
   const client = razorpayClient();
   const order = await client.orders.create({

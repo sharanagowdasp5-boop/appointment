@@ -1,0 +1,15 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/api/auth/me'
+order: 6000
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Asha Verma",
+      "phone": "+919876543211",
+      "age": 33,
+      "gender": "female"
+    }

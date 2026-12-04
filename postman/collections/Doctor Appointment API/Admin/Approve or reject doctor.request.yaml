@@ -1,0 +1,15 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/api/admin/doctors/:id/approval'
+order: 15000
+pathVariables:
+  - key: id
+    value: '{{doctorId}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "status": "approved"
+    }

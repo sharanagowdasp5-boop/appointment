@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { errorHandler } from "../src/middleware.js";
+
+function invokeErrorHandler(error, nodeEnv) {
+  const previousNodeEnv = process.env.NODE_ENV;
+  const originalConsoleError = console.error;
+  let statusCode;
+  let body;
+  process.env.NODE_ENV = nodeEnv;
+  console.error = () => {};
+  try {
+    errorHandler(error, {}, {
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json(value) {
+        body = value;
+        return this;
+      },
+    }, () => {});
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    console.error = originalConsoleError;
+  }
+  return { statusCode, body };
+}
+
+test("development errors include sanitized diagnostics", () => {
+  const result = invokeErrorHandler(
+    new Error("Connection failed for mongodb+srv://user:secret@cluster.example/app"),
+    "development",
+  );
+  assert.equal(result.statusCode, 500);
+  assert.equal(result.body.message, "Connection failed for mongodb+srv://[REDACTED]@cluster.example/app");
+  assert.deepEqual(result.body.error, { name: "Error" });
+});
+
+test("production errors keep internal details out of the response", () => {
+  const result = invokeErrorHandler(new Error("Sensitive internal detail"), "production");
+  assert.equal(result.statusCode, 500);
+  assert.deepEqual(result.body, { message: "An unexpected error occurred. Please try again." });
+});

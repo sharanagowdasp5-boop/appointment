@@ -1,10 +1,30 @@
 import { Router } from "express";
 import crypto from "node:crypto";
+import multer from "multer";
+import { v2 as cloudinary } from "cloudinary";
 import { z } from "zod";
 import { Appointment, Doctor, MedicalRecord, Patient, Review } from "../models.js";
 import { AppError, asyncHandler, authorize, requireAuth, validate } from "../middleware.js";
 
 const router = Router();
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (_request, file, callback) => {
+    if (!["application/pdf", "image/jpeg", "image/png"].includes(file.mimetype)) {
+      return callback(new AppError(400, "Only PDF, JPEG, and PNG files are supported."));
+    }
+    return callback(null, true);
+  },
+});
+
+if (process.env.CLOUDINARY_CLOUD_NAME) {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+  });
+}
 
 function encryptionKey() {
   const key = Buffer.from(process.env.MEDICAL_RECORD_ENCRYPTION_KEY || "", "base64");
@@ -42,6 +62,7 @@ router.get("/", asyncHandler(async (request, response) => {
   } else if (request.user.role === "doctor") {
     const doctor = await Doctor.findOne({ user: request.user._id });
     if (!doctor) throw new AppError(404, "Doctor profile was not found.");
+    if (doctor.approvalStatus && doctor.approvalStatus !== "approved") throw new AppError(403, "Your doctor registration must be approved before viewing medical records.");
     filter.doctor = doctor._id;
   } else if (request.query.patientId) {
     filter.patient = request.query.patientId;
@@ -50,7 +71,7 @@ router.get("/", asyncHandler(async (request, response) => {
   return response.json({ records: records.map((record) => ({ id: record._id, patient: record.patient, doctor: record.doctor, appointment: record.appointment, recordType: record.recordType, title: record.title, content: decrypt(record.content), createdAt: record.createdAt })) });
 }));
 
-router.post("/", authorize("doctor", "admin"), validate(z.object({
+router.post("/", authorize("doctor", "admin", "super_admin", "hospital_admin"), validate(z.object({
   appointmentId: z.string().regex(/^[a-f\d]{24}$/i),
   recordType: z.enum(["note", "prescription", "lab-result", "document"]),
   title: z.string().trim().min(2).max(160),
@@ -61,6 +82,7 @@ router.post("/", authorize("doctor", "admin"), validate(z.object({
   if (request.user.role === "doctor") {
     const doctor = await Doctor.findOne({ user: request.user._id });
     if (!doctor || !doctor._id.equals(appointment.doctor)) throw new AppError(403, "You can only add records for your own patients.");
+    if (doctor.approvalStatus && doctor.approvalStatus !== "approved") throw new AppError(403, "Your doctor registration must be approved before adding medical records.");
   }
   const record = await MedicalRecord.create({
     patient: appointment.patient,
@@ -72,6 +94,29 @@ router.post("/", authorize("doctor", "admin"), validate(z.object({
     createdBy: request.user._id,
   });
   return response.status(201).json({ record: { id: record._id, recordType: record.recordType, title: record.title, createdAt: record.createdAt } });
+}));
+
+router.post("/upload", authorize("patient", "doctor", "admin", "super_admin", "hospital_admin"), upload.single("file"), asyncHandler(async (request, response) => {
+  if (!request.file) throw new AppError(400, "A PDF, JPEG, or PNG file is required.");
+  if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
+    throw new AppError(503, "Secure document uploads are not configured.");
+  }
+  const uploaded = await new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream({
+      folder: "medibook/medical-records",
+      resource_type: "auto",
+      access_mode: "authenticated",
+    }, (error, result) => error ? reject(error) : resolve(result));
+    stream.end(request.file.buffer);
+  });
+  return response.status(201).json({
+    upload: {
+      publicId: uploaded.public_id,
+      secureUrl: uploaded.secure_url,
+      bytes: uploaded.bytes,
+      format: uploaded.format,
+    },
+  });
 }));
 
 export default router;

@@ -1,0 +1,30 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/api/auth/register'
+order: 1000
+auth:
+  type: noauth
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "role": "patient",
+      "name": "Asha Verma",
+      "email": "asha.verma@example.com",
+      "password": "StrongPass123!",
+      "phone": "+919876543210",
+      "age": 32,
+      "gender": "female"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code === 201 || pm.response.code === 200) {
+        const json = pm.response.json();
+        if (json.token) {
+          pm.environment.set("token", json.token);
+        }
+      }

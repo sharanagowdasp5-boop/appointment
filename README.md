@@ -129,12 +129,12 @@ The backend tests cover model/index constraints, registration validation, appoin
 3. In Render, create a **Web Service** connected to the repository:
    - Root directory: `backend`
    - Runtime: Node
-   - Build command: `npm install`
+   - Build command: `npm ci --omit=dev`
    - Start command: `npm start`
-   - Add `MONGODB_URI`, `JWT_SECRET`, `NODE_ENV=production`, `CLIENT_ORIGIN`, and required integration credentials as environment variables.
+   - Add `MONGODB_URI`, `JWT_SECRET`, `NODE_ENV=production`, `CLIENT_ORIGIN`, and any required integration credentials as environment variables. Set `DB_NAME` only if the database name is not already in the URI.
 4. Create a Render **Static Site** connected to the same repository:
    - Root directory: `frontend`
-   - Build command: `npm install && npm run build`
+   - Build command: `npm ci --include=dev && npm run build`
    - Publish directory: `dist`
    - Set `VITE_API_URL` to the backend service origin (without `/api`) before building.
    - Add a rewrite from `/*` to `/index.html` with status `200` for client-side routes.

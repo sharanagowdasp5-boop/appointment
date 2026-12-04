@@ -1,0 +1,13 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/api/doctors?speciality=Cardiology&q=mehta&limit=20'
+order: 1000
+auth:
+  type: noauth
+queryParams:
+  - key: speciality
+    value: Cardiology
+  - key: q
+    value: mehta
+  - key: limit
+    value: '20'

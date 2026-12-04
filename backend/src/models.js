@@ -6,16 +6,22 @@ const options = { timestamps: true, versionKey: false };
 const userSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 80 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
+  phone: { type: String, trim: true, maxlength: 30 },
   passwordHash: { type: String, required: true, select: false },
-  role: { type: String, enum: ["patient", "doctor", "admin"], default: "patient", required: true },
+  role: { type: String, enum: ["patient", "doctor", "admin", "super_admin", "hospital_admin", "receptionist"], default: "patient", required: true },
   isActive: { type: Boolean, default: true },
 }, options);
 
 const patientSchema = new Schema({
   user: { type: Schema.Types.ObjectId, ref: "User", required: true, unique: true },
   phone: { type: String, trim: true, maxlength: 30 },
+  age: { type: Number, min: 1, max: 120 },
+  gender: { type: String, enum: ["female", "male", "other", "prefer-not-to-say"] },
   dateOfBirth: Date,
   emergencyContact: { name: String, phone: String, relationship: String },
+  medicalHistory: { type: String, maxlength: 5000, select: false },
+  favoriteDoctors: [{ type: Schema.Types.ObjectId, ref: "Doctor" }],
+  favoriteHospitals: [{ type: Schema.Types.ObjectId, ref: "Hospital" }],
 }, options);
 
 const hospitalSchema = new Schema({
@@ -25,6 +31,19 @@ const hospitalSchema = new Schema({
   email: { type: String, lowercase: true, trim: true },
   description: { type: String, maxlength: 1000 },
   timeZone: { type: String, default: "Asia/Kolkata", maxlength: 80 },
+  workingHours: { type: String, trim: true, maxlength: 200 },
+  location: {
+    latitude: { type: Number, min: -90, max: 90 },
+    longitude: { type: Number, min: -180, max: 180 },
+  },
+  hasEmergencyDepartment: { type: Boolean, default: false },
+  emergencyPhone: { type: String, trim: true, maxlength: 30 },
+  socialLinks: {
+    facebook: { type: String, trim: true, maxlength: 300 },
+    instagram: { type: String, trim: true, maxlength: 300 },
+    linkedin: { type: String, trim: true, maxlength: 300 },
+  },
+  contactDetailsVerified: { type: Boolean, default: false },
   isActive: { type: Boolean, default: true },
 }, options);
 
@@ -36,9 +55,17 @@ const departmentSchema = new Schema({
 }, options);
 departmentSchema.index({ hospital: 1, name: 1 }, { unique: true });
 
+const specializationSchema = new Schema({
+  name: { type: String, required: true, trim: true, maxlength: 100, unique: true },
+  description: { type: String, maxlength: 1000 },
+  isActive: { type: Boolean, default: true, index: true },
+}, options);
+
 const doctorSchema = new Schema({
   user: { type: Schema.Types.ObjectId, ref: "User", unique: true, sparse: true },
   name: { type: String, required: true, trim: true, maxlength: 100 },
+  phone: { type: String, trim: true, maxlength: 30, select: false },
+  licenseNumber: { type: String, trim: true, maxlength: 80, unique: true, sparse: true, select: false },
   image: { type: String, default: "" },
   speciality: { type: String, required: true, trim: true, maxlength: 100, index: true },
   department: { type: Schema.Types.ObjectId, ref: "Department" },
@@ -47,7 +74,8 @@ const doctorSchema = new Schema({
   experience: { type: String, trim: true, maxlength: 80 },
   about: { type: String, maxlength: 2000 },
   fees: { type: Number, min: 0, default: 75 },
-  rating: { type: Number, min: 0, max: 5, default: 4.8 },
+  rating: { type: Number, min: 0, max: 5, default: 0 },
+  approvalStatus: { type: String, enum: ["pending", "approved", "rejected"], default: "approved", index: true },
   isActive: { type: Boolean, default: true, index: true },
 }, options);
 
@@ -58,7 +86,7 @@ const appointmentSchema = new Schema({
   department: { type: Schema.Types.ObjectId, ref: "Department" },
   date: { type: Date, required: true, index: true },
   slot: { type: String, required: true, trim: true },
-  status: { type: String, enum: ["pending", "confirmed", "completed", "cancelled"], default: "confirmed", index: true },
+  status: { type: String, enum: ["pending", "confirmed", "rejected", "completed", "cancelled"], default: "pending", index: true },
   visitType: { type: String, enum: ["in-person", "online"], default: "in-person" },
   amount: { type: Number, required: true, min: 0 },
   paymentStatus: { type: String, enum: ["unpaid", "pending", "paid", "refunded"], default: "unpaid" },
@@ -123,15 +151,71 @@ const chatHistorySchema = new Schema({
   lastUsedAt: { type: Date, default: Date.now },
 }, options);
 
+const newsletterSubscriptionSchema = new Schema({
+  email: { type: String, required: true, lowercase: true, trim: true, maxlength: 254, unique: true },
+  status: { type: String, enum: ["subscribed", "unsubscribed"], default: "subscribed", index: true },
+  subscribedAt: { type: Date, default: Date.now },
+  consentAt: { type: Date, required: true },
+}, options);
+
+const familyMemberSchema = new Schema({
+  patient: { type: Schema.Types.ObjectId, ref: "Patient", required: true, index: true },
+  name: { type: String, required: true, trim: true, maxlength: 80 },
+  relationship: { type: String, required: true, trim: true, maxlength: 40 },
+  dateOfBirth: Date,
+  gender: { type: String, enum: ["female", "male", "other", "prefer-not-to-say"] },
+  phone: { type: String, trim: true, maxlength: 30 },
+}, options);
+
+const emergencyRequestSchema = new Schema({
+  requester: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  hospital: { type: Schema.Types.ObjectId, ref: "Hospital" },
+  type: { type: String, enum: ["sos", "ambulance", "emergency-department"], required: true },
+  status: { type: String, enum: ["requested", "acknowledged", "in-progress", "closed"], default: "requested", index: true },
+  location: {
+    latitude: { type: Number, required: true, min: -90, max: 90 },
+    longitude: { type: Number, required: true, min: -180, max: 180 },
+  },
+  patientName: { type: String, trim: true, maxlength: 80 },
+  phone: { type: String, trim: true, maxlength: 30 },
+  note: { type: String, maxlength: 500 },
+}, options);
+
+const ambulanceSchema = new Schema({
+  hospital: { type: Schema.Types.ObjectId, ref: "Hospital", required: true },
+  vehicleNumber: { type: String, required: true, trim: true, maxlength: 30 },
+  status: { type: String, enum: ["available", "requested", "en-route", "unavailable"], default: "available", index: true },
+  location: {
+    latitude: Number,
+    longitude: Number,
+  },
+  phone: { type: String, trim: true, maxlength: 30 },
+}, options);
+
+const auditLogSchema = new Schema({
+  actor: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  action: { type: String, required: true, trim: true, maxlength: 100 },
+  resourceType: { type: String, required: true, trim: true, maxlength: 80 },
+  resourceId: { type: Schema.Types.ObjectId },
+  metadata: { type: Schema.Types.Mixed, default: {} },
+}, options);
+
 export const User = mongoose.models.User || model("User", userSchema);
 export const Patient = mongoose.models.Patient || model("Patient", patientSchema);
 export const Doctor = mongoose.models.Doctor || model("Doctor", doctorSchema);
 export const Hospital = mongoose.models.Hospital || model("Hospital", hospitalSchema);
 export const Department = mongoose.models.Department || model("Department", departmentSchema);
+export const Specialization = mongoose.models.Specialization || model("Specialization", specializationSchema);
 export const Appointment = mongoose.models.Appointment || model("Appointment", appointmentSchema);
-export const DoctorAvailability = mongoose.models.DoctorAvailability || model("DoctorAvailability", availabilitySchema);
+export const Availability = mongoose.models.Availability || model("Availability", availabilitySchema, "doctoravailabilities");
+export const DoctorAvailability = Availability;
 export const Payment = mongoose.models.Payment || model("Payment", paymentSchema);
 export const MedicalRecord = mongoose.models.MedicalRecord || model("MedicalRecord", medicalRecordSchema);
 export const Notification = mongoose.models.Notification || model("Notification", notificationSchema);
 export const Review = mongoose.models.Review || model("Review", reviewSchema);
 export const ChatHistory = mongoose.models.ChatHistory || model("ChatHistory", chatHistorySchema);
+export const NewsletterSubscription = mongoose.models.NewsletterSubscription || model("NewsletterSubscription", newsletterSubscriptionSchema);
+export const FamilyMember = mongoose.models.FamilyMember || model("FamilyMember", familyMemberSchema);
+export const EmergencyRequest = mongoose.models.EmergencyRequest || model("EmergencyRequest", emergencyRequestSchema);
+export const Ambulance = mongoose.models.Ambulance || model("Ambulance", ambulanceSchema);
+export const AuditLog = mongoose.models.AuditLog || model("AuditLog", auditLogSchema);

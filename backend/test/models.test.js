@@ -2,24 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   Appointment,
+  Availability,
   ChatHistory,
   Department,
   Doctor,
-  DoctorAvailability,
   Hospital,
   MedicalRecord,
   Notification,
+  NewsletterSubscription,
   Patient,
   Payment,
   Review,
+  Specialization,
   User,
 } from "../src/models.js";
 import { registrationSchema } from "../src/routes/auth.js";
 
 test("all required MediBook collections have Mongoose models", () => {
   assert.deepEqual(
-    [User, Patient, Doctor, Hospital, Department, Appointment, DoctorAvailability, Payment, MedicalRecord, Notification, Review, ChatHistory].map((item) => item.modelName),
-    ["User", "Patient", "Doctor", "Hospital", "Department", "Appointment", "DoctorAvailability", "Payment", "MedicalRecord", "Notification", "Review", "ChatHistory"],
+    [User, Patient, Doctor, Hospital, Department, Specialization, Appointment, Availability, Payment, MedicalRecord, Notification, Review, ChatHistory, NewsletterSubscription].map((item) => item.modelName),
+    ["User", "Patient", "Doctor", "Hospital", "Department", "Specialization", "Appointment", "Availability", "Payment", "MedicalRecord", "Notification", "Review", "ChatHistory", "NewsletterSubscription"],
   );
 });
 
@@ -31,9 +33,29 @@ test("active appointment slots have a unique sparse database index", () => {
 });
 
 test("doctor availability is unique per doctor and calendar date", () => {
-  const index = DoctorAvailability.schema.indexes().find(([keys]) => keys.doctor === 1 && keys.date === 1);
+  const index = Availability.schema.indexes().find(([keys]) => keys.doctor === 1 && keys.date === 1);
   assert.ok(index, "doctor/date availability index should exist");
   assert.equal(index[1].unique, true);
+  assert.equal(Availability.collection.collectionName, "doctoravailabilities");
+});
+
+test("doctor licenses and specialization names are unique", () => {
+  const licenseIndex = Doctor.schema.indexes().find(([keys]) => keys.licenseNumber === 1);
+  assert.ok(licenseIndex, "doctor license index should exist");
+  assert.equal(licenseIndex[1].unique, true);
+  assert.equal(licenseIndex[1].sparse, true);
+  assert.equal(Specialization.schema.path("name").options.unique, true);
+});
+
+test("newsletter subscriptions are unique by normalized email", () => {
+  assert.equal(NewsletterSubscription.schema.path("email").options.unique, true);
+  assert.equal(NewsletterSubscription.schema.path("email").options.lowercase, true);
+  assert.equal(NewsletterSubscription.schema.path("consentAt").isRequired, true);
+});
+
+test("hospital contact details remain private until explicitly verified", () => {
+  const hospital = new Hospital({ name: "Community Hospital" });
+  assert.equal(hospital.contactDetailsVerified, false);
 });
 
 test("password hashes and medical-record content are excluded from default queries", () => {
@@ -41,10 +63,31 @@ test("password hashes and medical-record content are excluded from default queri
   assert.equal(MedicalRecord.schema.path("content").options.select, false);
 });
 
-test("public registration accepts only patient accounts", () => {
-  const credentials = { name: "Alex Morgan", email: "alex@example.com", password: "password123" };
-  assert.equal(registrationSchema.safeParse(credentials).success, true);
-  assert.equal(registrationSchema.safeParse({ ...credentials, role: "patient" }).success, true);
-  assert.equal(registrationSchema.safeParse({ ...credentials, role: "doctor" }).success, false);
-  assert.equal(registrationSchema.safeParse({ ...credentials, role: "admin" }).success, false);
+test("patient and doctor registration validate role-specific details", () => {
+  const credentials = { name: "Alex Morgan", email: "alex@example.com", password: "password123", phone: "+1 555 0100" };
+  const patient = { ...credentials, role: "patient", age: 30, gender: "prefer-not-to-say" };
+  const doctor = {
+    ...credentials,
+    role: "doctor",
+    speciality: "Cardiology",
+    degree: "MBBS, MD",
+    experience: "8 years",
+    fees: 800,
+    licenseNumber: "LIC-2026-01",
+  };
+  assert.equal(registrationSchema.safeParse(patient).success, true);
+  assert.equal(registrationSchema.safeParse(doctor).success, true);
+  assert.equal(registrationSchema.safeParse({ ...patient, age: 121 }).success, false);
+  assert.equal(registrationSchema.safeParse({ ...doctor, licenseNumber: "" }).success, false);
+  assert.equal(registrationSchema.safeParse({ ...patient, role: "admin" }).success, false);
+});
+
+test("appointment requests start pending and support doctor rejection", () => {
+  assert.equal(new Appointment().status, "pending");
+  assert.ok(Appointment.schema.path("status").enumValues.includes("rejected"));
+});
+
+test("patient demographics and doctor license are represented in private profile fields", () => {
+  assert.equal(Patient.schema.path("age").options.max, 120);
+  assert.equal(Doctor.schema.path("licenseNumber").options.select, false);
 });

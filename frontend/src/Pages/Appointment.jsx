@@ -78,7 +78,7 @@ export default function Appointment() {
             <div className="profile-title"><div><span className="eyebrow">{doctor.speciality}</span><h1>{doctor.name}</h1></div><span className="verified-badge">✓ Verified</span></div>
             <p className="profile-credentials">{doctor.degree || "Board-certified specialist"} <span>·</span> {doctor.experience || "Experienced clinician"}</p>
             <p className="profile-about">{doctor.about || "Providing thoughtful, evidence-based care with a focus on your individual needs."}</p>
-            <div className="profile-facts"><span><b>★ {doctor.rating || "4.9"}</b> patient rating</span><span>◷ {doctor.experience || "Experienced"}</span><span>⌖ {doctor.hospital?.name || "MediBook Health"}</span></div>
+            <div className="profile-facts"><span><b>{doctor.rating > 0 ? `★ ${doctor.rating}` : "New clinician"}</b>{doctor.rating > 0 ? " patient rating" : ""}</span><span>◷ {doctor.experience || "Experienced"}</span><span>⌖ {doctor.hospital?.name || "MediBook Health"}</span></div>
             <div className="profile-fee"><span>Consultation fee</span><strong>₹{doctor.fees ?? 750}</strong></div>
           </div>
         </section>
@@ -98,7 +98,7 @@ export default function Appointment() {
             {!selectedAvailability?.slots?.some((item) => !item.isBooked) && <p className="no-slots">No openings on this date. Please choose another day.</p>}
           </div>
           {error && <p className="inline-error" role="alert">{error}</p>}
-          <div className="booking-summary"><span><span className="summary-check">✓</span> No charge until your visit</span><strong>₹{doctor.fees ?? 750}</strong></div>
+          <div className="booking-summary"><span><span className="summary-check">✓</span> Request confirmation before payment</span><strong>₹{doctor.fees ?? 750}</strong></div>
           <button className="button button-primary book-button" disabled={!slot || saving} onClick={bookAppointment}>{saving ? "Confirming your visit…" : user ? "Confirm appointment" : "Sign in to book"} <span>→</span></button>
           <p className="booking-terms">By booking, you agree to our appointment and cancellation policies.</p>
         </section>

@@ -1,0 +1,14 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/api/admin/departments'
+order: 4000
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Cardiology",
+      "description": "Heart and vascular care.",
+      "hospital": "{{hospitalId}}"
+    }

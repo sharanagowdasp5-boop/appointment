@@ -44,7 +44,7 @@ export default function MyAppointment() {
 
   useEffect(() => {
     refresh();
-    if (location.state?.booked) setNotice("Your appointment is confirmed. We’ll see you soon!");
+    if (location.state?.booked) setNotice("Your appointment request was sent. We’ll notify you when the doctor responds.");
   }, [refresh, location.state]);
 
   const cancel = async (id) => {
@@ -148,14 +148,14 @@ export default function MyAppointment() {
             return (
               <article className="appointment-card" key={appointment._id}>
                 <div className="appointment-doctor"><img src={doctor.image || ""} alt="" /><div><strong>{doctor.name || "Your clinician"}</strong><p>{doctor.speciality || "Specialist"} <span>·</span> {doctor.hospital?.name || "MediBook Health"}</p><span className={`status-pill status-${appointment.status}`}>{appointment.status}</span></div></div>
-                <div className="appointment-details"><span><small>DATE & TIME</small><strong>{formatDate(appointment.date)} · {appointment.slot}</strong></span><span><small>VISIT TYPE</small><strong>{appointment.visitType || "In-person"}</strong></span><span><small>PAYMENT</small><strong>{appointment.paymentStatus === "paid" ? "Paid" : `₹${appointment.amount ?? doctor.fees ?? 750} · due`}</strong></span></div>
+                <div className="appointment-details"><span><small>DATE & TIME</small><strong>{formatDate(appointment.date)} · {appointment.slot}</strong></span><span><small>VISIT TYPE</small><strong>{appointment.visitType || "In-person"}</strong></span><span><small>PAYMENT</small><strong>{appointment.paymentStatus === "paid" ? "Paid" : appointment.status === "confirmed" ? `₹${appointment.amount ?? doctor.fees ?? 750} · due` : "Available after confirmation"}</strong></span></div>
                 {(upcoming || appointment.status === "completed") && (
                   <div className="appointment-actions">
                     {upcoming && (
                       <>
                         <button className="button button-outline button-small" onClick={() => startReschedule(appointment)}>Reschedule</button>
                         <button className="subtle-button" onClick={() => cancel(appointment._id)}>Cancel visit</button>
-                        {appointment.paymentStatus !== "paid" && <button className="button button-primary button-small" onClick={() => pay(appointment)}>Pay now</button>}
+                        {appointment.status === "confirmed" && appointment.paymentStatus !== "paid" && <button className="button button-primary button-small" onClick={() => pay(appointment)}>Pay now</button>}
                       </>
                     )}
                     {appointment.status === "completed" && !reviewed.includes(appointment._id) && (

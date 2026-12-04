@@ -48,17 +48,45 @@ export const requirePatient = (request, _response, next) => {
 
 export const notFound = (_request, _response, next) => next(new AppError(404, "The requested resource was not found."));
 
+const sanitizeErrorText = (value) => String(value ?? "Unknown server error")
+  .replace(/(mongodb(?:\+srv)?:\/\/)[^@\s]+@/gi, "$1[REDACTED]@")
+  .replace(/(\b(?:password|token|secret|api[_-]?key)\b\s*[:=]\s*)[^,\s]+/gi, "$1[REDACTED]");
+
 export const errorHandler = (error, _request, response, _next) => {
   if (error?.code === 11000) {
     const message = error.keyPattern?.email
       ? "An account with this email already exists."
-      : "That appointment time is no longer available.";
+      : error.keyPattern?.licenseNumber
+        ? "That medical license number is already registered."
+        : error.keyPattern?.activeSlotKey
+          ? "That appointment time is no longer available."
+          : "This record conflicts with an existing item.";
     return response.status(409).json({ message });
   }
   if (error?.name === "ValidationError") return response.status(400).json({ message: "Please check the information you provided." });
   const status = Number.isInteger(error?.status) ? error.status : 500;
-  if (status >= 500) console.error(error);
-  return response.status(status).json({ message: status >= 500 ? "An unexpected error occurred. Please try again." : error.message });
+  const isProduction = process.env.NODE_ENV === "production";
+  if (status >= 500) {
+    const details = {
+      name: error?.name || "Error",
+      ...(error?.code !== undefined ? { code: error.code } : {}),
+      message: sanitizeErrorText(error?.message),
+      ...(!isProduction && error?.stack ? { stack: sanitizeErrorText(error.stack) } : {}),
+    };
+    console.error("API request failed:", details);
+  }
+  const message = status >= 500 && isProduction
+    ? "An unexpected error occurred. Please try again."
+    : sanitizeErrorText(error?.message);
+  return response.status(status).json({
+    message,
+    ...(status >= 500 && !isProduction ? {
+      error: {
+        name: error?.name || "Error",
+        ...(error?.code !== undefined ? { code: error.code } : {}),
+      },
+    } : {}),
+  });
 };
 
 export const objectId = z.string().regex(/^[a-f\d]{24}$/i, "A valid ID is required.");

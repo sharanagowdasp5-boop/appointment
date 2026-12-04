@@ -1,0 +1,14 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/api/doctors/:id/availability?from=2026-12-10&to=2026-12-17'
+order: 4000
+auth:
+  type: noauth
+pathVariables:
+  - key: id
+    value: '{{doctorId}}'
+queryParams:
+  - key: from
+    value: '2026-12-10'
+  - key: to
+    value: '2026-12-17'

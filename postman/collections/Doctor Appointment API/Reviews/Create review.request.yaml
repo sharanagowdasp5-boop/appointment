@@ -1,0 +1,14 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/api/reviews'
+order: 1000
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "appointmentId": "{{appointmentId}}",
+      "rating": 5,
+      "comment": "Very attentive and explained everything clearly."
+    }

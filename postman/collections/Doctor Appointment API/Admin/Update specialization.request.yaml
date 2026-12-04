@@ -1,0 +1,16 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/api/admin/specializations/:id'
+order: 8000
+pathVariables:
+  - key: id
+    value: '{{specializationId}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "description": "Skin, hair, nail and cosmetic dermatology.",
+      "isActive": true
+    }

@@ -1,20 +1,25 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import { Department, Doctor, DoctorAvailability, Hospital, User } from "./models.js";
+import { connectDB } from "../config/db.js";
+import { Department, Doctor, DoctorAvailability, Hospital, Specialization, User } from "./models.js";
 
-if (!process.env.MONGODB_URI) throw new Error("Set MONGODB_URI before seeding the database.");
-await mongoose.connect(process.env.MONGODB_URI);
+await connectDB();
 
 try {
   const hospital = await Hospital.findOneAndUpdate(
     { name: "MediBook City Hospital" },
-    { $setOnInsert: { name: "MediBook City Hospital", address: { line1: "18 Wellness Avenue", city: "Bengaluru", region: "Karnataka", country: "India" }, phone: "+91 80 5555 0100", timeZone: "Asia/Kolkata", description: "A multispecialty hospital focused on compassionate, coordinated care." } },
+    { $setOnInsert: { name: "MediBook City Hospital", address: { line1: "18 Wellness Avenue", city: "Bengaluru", region: "Karnataka", country: "India" }, phone: "+91 80 5555 0100", timeZone: "Asia/Kolkata", description: "A multispecialty hospital focused on compassionate, coordinated care.", hasEmergencyDepartment: true, location: { latitude: 12.9716, longitude: 77.5946 } } },
     { upsert: true, new: true, setDefaultsOnInsert: true },
   );
   const specialties = ["General physician", "Cardiologist", "Dermatologist", "Pediatrician", "Neurologist", "Gynecologist"];
   const departments = {};
   for (const name of specialties) {
+    await Specialization.findOneAndUpdate(
+      { name },
+      { $setOnInsert: { name, description: `${name} consultations and care.` } },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
     departments[name] = await Department.findOneAndUpdate(
       { hospital: hospital._id, name },
       { $setOnInsert: { hospital: hospital._id, name, description: `${name} services and consultations.` } },

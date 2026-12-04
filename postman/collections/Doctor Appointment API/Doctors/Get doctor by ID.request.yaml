@@ -1,0 +1,9 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/api/doctors/:id'
+order: 6000
+auth:
+  type: noauth
+pathVariables:
+  - key: id
+    value: '{{doctorId}}'

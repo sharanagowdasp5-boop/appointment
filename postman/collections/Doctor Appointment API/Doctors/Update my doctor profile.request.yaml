@@ -1,0 +1,14 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/api/doctors/me'
+order: 3000
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "phone": "+919812345678",
+      "about": "Cardiologist with 10 years of experience in preventive cardiology.",
+      "fees": 900
+    }

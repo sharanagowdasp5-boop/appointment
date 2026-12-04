@@ -1,0 +1,16 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/api/admin/hospitals/:id'
+order: 3000
+pathVariables:
+  - key: id
+    value: '{{hospitalId}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "workingHours": "Mon-Sun 07:00-21:00",
+      "isActive": true
+    }

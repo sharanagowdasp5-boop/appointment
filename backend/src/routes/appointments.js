@@ -18,7 +18,7 @@ const bookingSchema = z.object({
 });
 const populateAppointment = [
   { path: "doctor", select: "name speciality image fees hospital", populate: { path: "hospital", select: "name timeZone" } },
-  { path: "patient", select: "user", populate: { path: "user", select: "name" } },
+  { path: "patient", select: "user phone age gender", populate: { path: "user", select: "name email phone" } },
   { path: "hospital", select: "name" },
 ];
 
@@ -52,8 +52,9 @@ router.get("/me", asyncHandler(async (request, response) => {
   } else if (request.user.role === "doctor") {
     const doctor = await Doctor.findOne({ user: request.user._id });
     if (!doctor) throw new AppError(404, "Doctor profile was not found.");
+    if (doctor.approvalStatus && doctor.approvalStatus !== "approved") throw new AppError(403, "Your doctor registration must be approved before viewing patient appointments.");
     filter.doctor = doctor._id;
-  } else if (request.user.role !== "admin") {
+  } else if (!["admin", "super_admin", "hospital_admin", "receptionist"].includes(request.user.role)) {
     throw new AppError(403, "You don’t have permission to view appointments.");
   }
   const appointments = await Appointment.find(filter).sort({ date: -1 }).limit(100).populate(populateAppointment);
@@ -64,7 +65,11 @@ router.post("/", requirePatient, validate(bookingSchema), asyncHandler(async (re
   const { doctorId, slot, visitType } = request.body;
   const date = atMidnightUtc(request.body.date);
   if (date < atMidnightUtc(new Date().toISOString().slice(0, 10))) throw new AppError(400, "Appointments must be booked for today or a future date.");
-  const doctor = await Doctor.findOne({ _id: doctorId, isActive: true }).populate("hospital", "timeZone");
+  const doctor = await Doctor.findOne({
+    _id: doctorId,
+    isActive: true,
+    $or: [{ approvalStatus: "approved" }, { approvalStatus: { $exists: false } }],
+  }).populate("hospital", "timeZone");
   if (!doctor) throw new AppError(404, "Doctor was not found.");
   if (isPastSlot(request.body.date, slot, doctor.hospital?.timeZone || "Asia/Kolkata")) throw new AppError(400, "Choose an appointment time in the future.");
   const appointmentId = new Appointment()._id;
@@ -87,18 +92,47 @@ router.post("/", requirePatient, validate(bookingSchema), asyncHandler(async (re
       slot,
       visitType: visitType || "in-person",
       amount: doctor.fees,
-      status: "confirmed",
+      status: "pending",
       activeSlotKey,
     });
   } catch (error) {
     await releaseSlot(doctor._id, date, slot, appointmentId);
     throw error;
   }
-  await notifyAppointment(appointment, "Appointment confirmed", `Your visit with ${doctor.name} is booked for ${request.body.date} at ${slot}.`);
+  await notifyAppointment(appointment, "Appointment request received", `Your visit with ${doctor.name} was requested for ${request.body.date} at ${slot}.`);
   return response.status(201).json({ appointment: await Appointment.findById(appointment._id).populate(populateAppointment) });
 }));
 
-router.patch("/:id/cancel", authorize("patient", "admin"), asyncHandler(async (request, response) => {
+router.patch("/:id/status", authorize("doctor", "admin", "super_admin", "hospital_admin", "receptionist"), validate(z.object({
+  status: z.enum(["confirmed", "rejected"]),
+})), asyncHandler(async (request, response) => {
+  const id = objectId.safeParse(request.params.id);
+  if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
+  const filter = { _id: id.data, status: "pending" };
+  if (request.user.role === "doctor") {
+    const doctor = await Doctor.findOne({ user: request.user._id });
+    if (!doctor) throw new AppError(404, "Doctor profile was not found.");
+    if (doctor.approvalStatus && doctor.approvalStatus !== "approved") throw new AppError(403, "Your doctor registration must be approved before managing appointments.");
+    filter.doctor = doctor._id;
+  }
+  const update = { $set: { status: request.body.status } };
+  if (request.body.status === "rejected") update.$unset = { activeSlotKey: 1 };
+  const appointment = await Appointment.findOneAndUpdate(filter, update, { new: true, runValidators: true });
+  if (!appointment) throw new AppError(404, "A pending appointment was not found.");
+  if (request.body.status === "rejected") {
+    await releaseSlot(appointment.doctor, appointment.date, appointment.slot, appointment._id);
+  }
+  await notifyAppointment(
+    appointment,
+    request.body.status === "confirmed" ? "Appointment accepted" : "Appointment declined",
+    request.body.status === "confirmed"
+      ? `Your appointment for ${appointment.date.toISOString().slice(0, 10)} at ${appointment.slot} is confirmed.`
+      : `Your appointment request for ${appointment.date.toISOString().slice(0, 10)} could not be accepted. You can choose another time.`,
+  );
+  return response.json({ appointment: await Appointment.findById(appointment._id).populate(populateAppointment) });
+}));
+
+router.patch("/:id/cancel", authorize("patient", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
   const filter = { _id: id.data, status: { $in: ["pending", "confirmed"] } };
@@ -115,13 +149,14 @@ router.patch("/:id/cancel", authorize("patient", "admin"), asyncHandler(async (r
   return response.json({ appointment });
 }));
 
-router.patch("/:id/complete", authorize("doctor", "admin"), asyncHandler(async (request, response) => {
+router.patch("/:id/complete", authorize("doctor", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
-  const filter = { _id: id.data, status: { $in: ["pending", "confirmed"] } };
+  const filter = { _id: id.data, status: "confirmed" };
   if (request.user.role === "doctor") {
     const doctor = await Doctor.findOne({ user: request.user._id });
     if (!doctor) throw new AppError(404, "Doctor profile was not found.");
+    if (doctor.approvalStatus && doctor.approvalStatus !== "approved") throw new AppError(403, "Your doctor registration must be approved before managing appointments.");
     filter.doctor = doctor._id;
   }
   const appointment = await Appointment.findOne(filter);
