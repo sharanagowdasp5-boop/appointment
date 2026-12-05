@@ -16,6 +16,7 @@ const shiftDay = (value, days) => {
 };
 const escaped = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const approvedDoctorFilter = { isActive: true, $and: [{ $or: [{ approvalStatus: "approved" }, { approvalStatus: { $exists: false } }] }] };
+const dashboardQuerySchema = z.object({ period: z.enum(["week", "month"]).default("week") }).strict();
 const validDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const date = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
@@ -123,7 +124,8 @@ router.get("/me", requireAuth, authorize("doctor"), asyncHandler(async (request,
   return response.json({ doctor });
 }));
 
-router.get("/me/dashboard", requireAuth, authorize("doctor"), asyncHandler(async (request, response) => {
+router.get("/me/dashboard", requireAuth, authorize("doctor"), validate(dashboardQuerySchema, "query"), asyncHandler(async (request, response) => {
+  const { period } = request.validatedQuery;
   const doctor = await Doctor.findOne({ user: request.user._id }).populate("hospital", "timeZone");
   if (!doctor) throw new AppError(404, "Doctor profile was not found.");
   if (doctor.approvalStatus && doctor.approvalStatus !== "approved") {
@@ -134,7 +136,7 @@ router.get("/me/dashboard", requireAuth, authorize("doctor"), asyncHandler(async
   const today = hospitalClock(timeZone).date;
   const todayStart = dayStart(today);
   const tomorrowStart = dayStart(shiftDay(today, 1));
-  const historyStart = dayStart(shiftDay(today, -6));
+  const historyStart = dayStart(shiftDay(today, period === "month" ? -29 : -6));
   const [summary = { statuses: [], totals: [], todayPatients: [], todayAppointments: [], daily: [] }] = await Appointment.aggregate([
     { $match: { doctor: doctor._id } },
     {
@@ -186,6 +188,7 @@ router.get("/me/dashboard", requireAuth, authorize("doctor"), asyncHandler(async
     },
     daily: summary.daily,
     timeZone,
+    period,
   });
 }));
 

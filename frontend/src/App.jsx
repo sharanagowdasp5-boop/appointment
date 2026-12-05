@@ -81,16 +81,17 @@ function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const isAuthPage = location.pathname === "/login";
+  const isDoctorDashboard = user?.role === "doctor" && location.pathname === "/dashboard";
   const compactFooter = isAuthPage || (Boolean(user) && ["/admin", "/dashboard", "/patient", "/my-appointment", "/calendar", "/profile", "/medical-records", "/prescriptions", "/payments", "/notifications", "/assistant"].includes(location.pathname));
   const portalVariant = !user ? "brand" : isAdmin ? "admin" : user.role === "doctor" ? "doctor" : "patient";
   const portalLabel = !user ? "YOUR HEALTH, IN GOOD HANDS" : isAdmin ? "ADMIN PORTAL" : user.role === "doctor" ? "DOCTOR PORTAL" : "PATIENT PORTAL";
   const portalMessage = user ? `Welcome back, ${user.name || "there"}.` : "Care that fits your life.";
 
   return (
-    <div className={`app-shell${isAuthPage ? " auth-app-shell" : ""}`}>
+    <div className={`app-shell${isAuthPage ? " auth-app-shell" : ""}${isDoctorDashboard ? " doctor-dashboard-app" : ""}`}>
       {!isAuthPage && <Navbar />}
-      <div className={`page-shell${isAuthPage ? " auth-shell" : ""}`}>
-        {!isAuthPage && <header className="topbar">
+      <div className={`page-shell${isAuthPage ? " auth-shell" : ""}${isDoctorDashboard ? " doctor-dashboard-shell" : ""}`}>
+        {!isAuthPage && !isDoctorDashboard && <header className="topbar">
           <div className="topbar-copy">
             <LogoMark className="topbar-brand-mark" variant={portalVariant} />
             <div className="topbar-copy-text">
@@ -120,7 +121,7 @@ function App() {
           </div>
         </header>}
         <main className={`main-content${isAuthPage ? " auth-main-content" : ""}`}>
-          <PageBreadcrumbs pathname={location.pathname} />
+          {!isDoctorDashboard && <PageBreadcrumbs pathname={location.pathname} />}
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/doctors" element={<Doctors />} />

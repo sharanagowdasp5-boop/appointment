@@ -26,6 +26,8 @@ const iconPaths = {
   login: <><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></>,
   logout: <><path d="M14 7l5 5-5 5M19 12H9" /><path d="M12 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6" /></>,
   more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
+  menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
+  close: <><path d="m6 6 12 12M18 6 6 18" /></>,
 };
 
 const adminSidebarLinks = [
@@ -45,6 +47,7 @@ const doctorSidebarLinks = [
   { to: "/dashboard#doctor-overview", target: "doctor-overview", label: "Dashboard", icon: "dashboard" },
   { to: "/dashboard#doctor-appointments", target: "doctor-appointments", label: "Appointments", icon: "appointments" },
   { to: "/dashboard#doctor-patients", target: "doctor-patients", label: "My patients", icon: "patients" },
+  { to: "/dashboard#doctor-queue", target: "doctor-queue", label: "Patient queue", icon: "calendar" },
   { to: "/dashboard#doctor-availability", target: "doctor-availability", label: "Schedule & availability", icon: "calendar" },
   { to: "/dashboard#doctor-prescriptions", target: "doctor-prescriptions", label: "Prescriptions", icon: "records" },
   { to: "/dashboard#doctor-records", target: "doctor-records", label: "Medical records", icon: "records" },
@@ -52,6 +55,7 @@ const doctorSidebarLinks = [
   { to: "/dashboard#doctor-reviews", target: "doctor-reviews", label: "Reviews & ratings", icon: "star" },
   { to: "/dashboard#notifications", target: "notifications", label: "Notifications", icon: "notifications" },
   { to: "/profile", label: "My profile", icon: "profile" },
+  { to: "/profile#account-settings", label: "Settings", icon: "settings" },
 ];
 
 const patientSidebarLinks = [
@@ -113,8 +117,10 @@ export default function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [doctorMenuOpen, setDoctorMenuOpen] = useState(false);
   const isAdmin = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"].includes(user?.role);
   const isDoctor = user?.role === "doctor";
+  const isDoctorDashboard = isDoctor && location.pathname === "/dashboard";
   const isPatient = user?.role === "patient";
   const portal = isAdmin
     ? { variant: "admin", label: "Admin portal" }
@@ -155,6 +161,7 @@ export default function Navbar() {
 
   const openDoctorSection = (item) => {
     setMoreOpen(false);
+    setDoctorMenuOpen(false);
     if (location.pathname !== "/dashboard") {
       navigate(item.to);
       return;
@@ -175,14 +182,14 @@ export default function Navbar() {
   const mobileLinks = isAdmin
     ? [dashboardLink, doctorLink, emergencyLink, profileLink]
     : isDoctor
-      ? [doctorSidebarLinks[0], doctorSidebarLinks[1], doctorSidebarLinks[3], doctorSidebarLinks[9]]
+      ? [doctorSidebarLinks[0], doctorSidebarLinks[1], doctorSidebarLinks[4], doctorSidebarLinks[10]]
       : isPatient
         ? [dashboardLink, doctorLink, appointmentLink, emergencyLink]
         : [homeLink, doctorLink, emergencyLink, loginLink];
   const moreLinks = isPatient
     ? patientSidebarLinks.filter((item) => !mobileLinks.some((mobileItem) => mobileItem.to === item.to))
     : isDoctor
-      ? [...doctorSidebarLinks.filter((item) => ![doctorSidebarLinks[0], doctorSidebarLinks[1], doctorSidebarLinks[3], doctorSidebarLinks[9]].includes(item)), emergencyLink, aboutLink, contactLink]
+      ? [...doctorSidebarLinks.filter((item) => ![doctorSidebarLinks[0], doctorSidebarLinks[1], doctorSidebarLinks[4], doctorSidebarLinks[10]].includes(item)), aboutLink, contactLink]
     : [
     ...(user && !mobileLinks.some((item) => item.to === profileLink.to) ? [profileLink] : []),
     ...(user?.role === "patient" ? [calendarLink] : []),
@@ -193,16 +200,20 @@ export default function Navbar() {
 
   useEffect(() => {
     setMoreOpen(false);
+    setDoctorMenuOpen(false);
   }, [location.pathname, location.hash]);
 
   useEffect(() => {
-    if (!moreOpen) return undefined;
+    if (!moreOpen && !doctorMenuOpen) return undefined;
     const closeOnEscape = (event) => {
-      if (event.key === "Escape") setMoreOpen(false);
+      if (event.key === "Escape") {
+        setMoreOpen(false);
+        setDoctorMenuOpen(false);
+      }
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [moreOpen]);
+  }, [doctorMenuOpen, moreOpen]);
 
   const logout = () => {
     setMoreOpen(false);
@@ -212,7 +223,23 @@ export default function Navbar() {
 
   return (
     <>
-      <aside className={`sidebar${isAdmin ? " sidebar-admin" : isDoctor ? " sidebar-doctor" : isPatient ? " sidebar-patient" : ""}`}>
+      {isDoctorDashboard && <button
+        type="button"
+        className="doctor-drawer-toggle"
+        aria-label={doctorMenuOpen ? "Close doctor navigation" : "Open doctor navigation"}
+        aria-expanded={doctorMenuOpen}
+        aria-controls="doctor-sidebar"
+        onClick={() => setDoctorMenuOpen((open) => !open)}
+      >
+        <NavigationIcon name={doctorMenuOpen ? "close" : "menu"} />
+      </button>}
+      {isDoctorDashboard && doctorMenuOpen && <button
+        type="button"
+        className="doctor-sidebar-backdrop"
+        aria-label="Close doctor navigation"
+        onClick={() => setDoctorMenuOpen(false)}
+      />}
+      <aside id={isDoctorDashboard ? "doctor-sidebar" : undefined} className={`sidebar${isAdmin ? " sidebar-admin" : isDoctor ? ` sidebar-doctor${isDoctorDashboard && doctorMenuOpen ? " mobile-open" : ""}` : isPatient ? " sidebar-patient" : ""}`}>
         {isAdmin ? (
           <>
             <div className="admin-sidebar-header">
@@ -331,7 +358,7 @@ export default function Navbar() {
         </div>
       </aside>
 
-      <nav className="mobile-nav" aria-label="Mobile navigation">
+      {!isDoctorDashboard && <nav className="mobile-nav" aria-label="Mobile navigation">
         {mobileLinks.map((item) => <NavigationLink item={item} mobile key={item.to} onNavigate={(event) => {
           if (isDoctor && item.target) {
             event?.preventDefault();
@@ -366,7 +393,7 @@ export default function Navbar() {
             </div>
           )}
         </div>
-      </nav>
+      </nav>}
     </>
   );
 }

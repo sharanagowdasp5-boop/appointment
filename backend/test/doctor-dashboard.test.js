@@ -56,6 +56,7 @@ test("doctor dashboard aggregates are authenticated and restricted to doctor acc
     const doctorResponse = await fetch(baseUrl, { headers: { authorization: `Bearer ${doctorToken}` } });
     const doctorBody = await doctorResponse.json();
     assert.equal(doctorResponse.status, 200);
+    assert.equal(doctorBody.period, "week");
     assert.deepEqual(doctorBody.metrics, {
       totalAppointments: 12,
       todayAppointments: 4,
@@ -73,6 +74,17 @@ test("doctor dashboard aggregates are authenticated and restricted to doctor acc
     });
     assert.equal(doctorBody.daily[0].appointments, 3);
     assert.equal(receivedPipeline[0].$match.doctor, doctorId);
+    const weekStart = receivedPipeline[1].$facet.daily[0].$match.date.$gte;
+
+    const monthResponse = await fetch(`${baseUrl}?period=month`, { headers: { authorization: `Bearer ${doctorToken}` } });
+    const monthBody = await monthResponse.json();
+    assert.equal(monthResponse.status, 200);
+    assert.equal(monthBody.period, "month");
+    const monthStart = receivedPipeline[1].$facet.daily[0].$match.date.$gte;
+    assert.equal((weekStart - monthStart) / 86400000, 23);
+
+    const invalidPeriodResponse = await fetch(`${baseUrl}?period=quarter`, { headers: { authorization: `Bearer ${doctorToken}` } });
+    assert.equal(invalidPeriodResponse.status, 400);
 
     const patientToken = jwt.sign({ sub: patientUserId }, process.env.JWT_SECRET);
     const patientResponse = await fetch(baseUrl, { headers: { authorization: `Bearer ${patientToken}` } });

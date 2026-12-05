@@ -5,6 +5,7 @@ import { useApp } from "../Context/AppContext";
 import { api, formatDate, hospitalDate } from "../lib/api";
 import { formatPrescriptionContent } from "../lib/medicalRecords";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
+import NotificationBell from "../Components/NotificationBell";
 
 const appointmentStatuses = ["all", "pending", "confirmed", "checked-in", "in-consultation", "completed", "cancelled", "rejected", "no-show"];
 const slotOptions = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"];
@@ -119,6 +120,7 @@ function DoctorDashboard() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("");
   const [appointmentView, setAppointmentView] = useState("list");
+  const [trendPeriod, setTrendPeriod] = useState("week");
   const [appointmentSearchInput, setAppointmentSearchInput] = useState("");
   const [appointmentSearch, setAppointmentSearch] = useState("");
   const [calendarMode, setCalendarMode] = useState("weekly");
@@ -175,7 +177,7 @@ function DoctorDashboard() {
 
       const currentDay = hospitalDate(0, profile.hospital?.timeZone || "Asia/Kolkata");
       const [dashboardResult, todayResult, recordsResult, reviewsResult] = await Promise.allSettled([
-        api("/doctors/me/dashboard"),
+        api(`/doctors/me/dashboard?period=${trendPeriod}`),
         api(`/appointments/me?from=${currentDay}&to=${currentDay}&pageSize=100`),
         api("/medical-records"),
         api("/doctors/me/reviews"),
@@ -203,7 +205,7 @@ function DoctorDashboard() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [trendPeriod]);
 
   const loadAppointments = useCallback(async () => {
     if (!doctor?._id || (doctor.approvalStatus && doctor.approvalStatus !== "approved")) return;
@@ -295,6 +297,11 @@ function DoctorDashboard() {
   const metrics = dashboard?.metrics || {};
   const today = hospitalDate(0, timeZone);
   const todayAppointments = todayAppointmentRows.filter((item) => ["pending", "confirmed", "checked-in", "in-consultation"].includes(item.status));
+  const queueAppointments = useMemo(() => todayAppointmentRows
+    .filter((item) => ["confirmed", "checked-in", "in-consultation"].includes(item.status))
+    .sort((first, second) => first.slot.localeCompare(second.slot)), [todayAppointmentRows]);
+  const queueWaitingCount = queueAppointments.filter((item) => item.status === "checked-in").length;
+  const queueConsultingCount = queueAppointments.filter((item) => item.status === "in-consultation").length;
   const filteredAppointments = useMemo(() => [...appointments]
     .sort((first, second) => {
       const firstActive = ["pending", "confirmed"].includes(first.status);
@@ -322,10 +329,11 @@ function DoctorDashboard() {
       .sort((first, second) => new Date(second.lastVisit) - new Date(first.lastVisit));
   }, [appointments, patientSearch]);
   const patientNames = useMemo(() => new Map(appointments.map((item) => [item.patient?._id, item.patient?.user?.name || "Patient"])), [appointments]);
-  const trend = useMemo(() => Array.from({ length: 7 }, (_, index) => {
-    const date = hospitalDate(index - 6, timeZone);
+  const trendDays = trendPeriod === "month" ? 30 : 7;
+  const trend = useMemo(() => Array.from({ length: trendDays }, (_, index) => {
+    const date = hospitalDate(index - (trendDays - 1), timeZone);
     return { date, count: dashboard?.daily?.find((item) => item._id === date)?.appointments || 0 };
-  }), [dashboard, timeZone]);
+  }), [dashboard, timeZone, trendDays]);
   const trendMaximum = Math.max(1, ...trend.map((item) => item.count));
   const calendarDates = getCalendarDates(calendarDate, calendarMode);
   const availableTimeOptions = [...new Set([...slotOptions, ...(selectedAvailability?.slots || []).map((slot) => slot.startAt)])].sort();
@@ -649,6 +657,21 @@ function DoctorDashboard() {
         </section>
       ) : (
         <>
+          <header className="doctor-page-heading flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+            <div>
+              <span className="text-xs font-semibold tracking-[0.16em] text-blue-700 uppercase">MEDIBOOK · DOCTOR WORKSPACE</span>
+              <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Clinical dashboard</h1>
+              <p className="mt-1 text-sm text-slate-500">Appointments, patient care, and practice activity in one place.</p>
+            </div>
+            <div className="doctor-page-heading-actions flex items-center gap-3">
+              <span className={`doctor-live-status ${connection}`}><i />{connection === "live" ? "Live updates" : "Auto-refresh enabled"}</span>
+              <NotificationBell user={user} />
+              <Link className="button button-outline button-small" to="/profile">My profile</Link>
+              <button type="button" className="doctor-refresh-button" onClick={() => refreshRealtime()} disabled={refreshing} aria-label="Refresh dashboard data">
+                {refreshing ? "Refreshing…" : "Refresh"}
+              </button>
+            </div>
+          </header>
           <section className="doctor-welcome" id="doctor-overview">
             <div className="doctor-welcome-copy">
               <span className="doctor-kicker">DOCTOR WORKSPACE</span>
@@ -685,9 +708,9 @@ function DoctorDashboard() {
 
           <div className="doctor-overview-grid">
             <section className="doctor-card doctor-trend-card">
-              <div className="doctor-section-heading"><div><span className="doctor-kicker">APPOINTMENT ACTIVITY</span><h2>Weekly overview</h2><p>Appointments by hospital-local date.</p></div><button type="button" className="doctor-refresh-button" onClick={() => refreshRealtime()} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</button></div>
-              {dashboard ? <div className="doctor-trend-chart" role="img" aria-label="Appointments for the last seven days">
-                {trend.map((item) => <div className="doctor-trend-column" key={item.date} title={`${item.date}: ${item.count} appointments`}><strong>{item.count}</strong><span className="doctor-trend-bar"><i style={{ height: `${item.count ? Math.max(8, item.count / trendMaximum * 100) : 3}%` }} /></span><small>{new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(new Date(`${item.date}T00:00:00.000Z`))}</small></div>)}
+              <div className="doctor-section-heading"><div><span className="doctor-kicker">APPOINTMENT ACTIVITY</span><h2>{trendPeriod === "week" ? "Weekly overview" : "Monthly overview"}</h2><p>{trendPeriod === "week" ? "Appointments over the last seven days." : "Appointments over the last 30 days."}</p></div><div className="doctor-chart-actions"><div className="doctor-view-switch" role="group" aria-label="Analytics period"><button type="button" aria-pressed={trendPeriod === "week"} onClick={() => setTrendPeriod("week")}>7 days</button><button type="button" aria-pressed={trendPeriod === "month"} onClick={() => setTrendPeriod("month")}>30 days</button></div><button type="button" className="doctor-refresh-button" onClick={() => refreshRealtime()} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</button></div></div>
+              {dashboard ? <div className={`doctor-trend-chart ${trendPeriod}`} role="img" aria-label={`Appointments for the last ${trendDays} days`}>
+                {trend.map((item) => <div className="doctor-trend-column" key={item.date} title={`${item.date}: ${item.count} appointments`}><strong>{item.count}</strong><span className="doctor-trend-bar"><i style={{ height: `${item.count ? Math.max(8, item.count / trendMaximum * 100) : 3}%` }} /></span><small>{trendPeriod === "month" ? item.date.slice(-2) : new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(new Date(`${item.date}T00:00:00.000Z`))}</small></div>)}
               </div> : <p className="doctor-empty-state">Appointment activity is unavailable.</p>}
             </section>
             <section className="doctor-card doctor-today-card">
@@ -697,6 +720,35 @@ function DoctorDashboard() {
               </div> : <p className="doctor-empty-state">{todayAppointmentError ? "Today's appointments are unavailable." : "No active appointments for today."}</p>}
             </section>
           </div>
+
+          <section className="doctor-card" id="doctor-queue" aria-labelledby="doctor-queue-title">
+            <div className="doctor-section-heading">
+              <div><span className="doctor-kicker">TODAY'S PATIENT FLOW</span><h2 id="doctor-queue-title">Patient queue</h2><p>Today's confirmed visits, ordered by appointment time. Queue positions are not persisted token numbers.</p></div>
+              <a href="#doctor-appointments">Manage appointments</a>
+            </div>
+            <div className="doctor-queue-summary"><span><strong>{queueWaitingCount}</strong> waiting</span><span><strong>{queueConsultingCount}</strong> in consultation</span><span><strong>{queueAppointments.length}</strong> scheduled</span></div>
+            {todayAppointmentError ? <p className="doctor-empty-state" role="alert">Today's queue could not be loaded: {todayAppointmentError}</p> : queueAppointments.length ? (
+              <div className="doctor-queue-list" aria-live="polite">
+                {queueAppointments.map((item, index) => (
+                  <article className="doctor-queue-row" key={item._id}>
+                    <span className="sr-only">Scheduled order {index + 1}</span>
+                    <span className="doctor-queue-position" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                    <div className="doctor-queue-patient">
+                      <strong>{item.patient?.user?.name || "Patient"}</strong>
+                      <span>{item.slot} · {item.visitType === "online" ? "Online appointment" : "In person"}</span>
+                    </div>
+                    <StatusBadge status={item.status} />
+                    <div className="doctor-queue-actions">
+                      {item.status === "confirmed" && item.visitType === "online" && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "in-consultation")}>Mark in consultation</button>}
+                      {item.status === "confirmed" && item.visitType !== "online" && <button type="button" className="button button-outline button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "checked-in")}>Mark arrived</button>}
+                      {item.status === "checked-in" && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "in-consultation")}>Start consultation</button>}
+                      {item.status === "in-consultation" && <button type="button" className="button button-outline button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "complete")}>Complete visit</button>}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : <p className="doctor-empty-state">No confirmed appointments are scheduled for today.</p>}
+          </section>
 
           <section className="doctor-card" id="doctor-appointments">
             <div className="doctor-section-heading doctor-appointments-heading">

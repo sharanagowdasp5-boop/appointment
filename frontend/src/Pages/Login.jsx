@@ -5,11 +5,65 @@ import { api } from "../lib/api";
 import LogoMark from "../Components/LogoMark";
 
 const ADMIN_ROLES = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"];
+const phoneCountries = [
+  { country: "Argentina", iso: "AR", dialCode: "+54" },
+  { country: "Australia", iso: "AU", dialCode: "+61" },
+  { country: "Austria", iso: "AT", dialCode: "+43" },
+  { country: "Bangladesh", iso: "BD", dialCode: "+880" },
+  { country: "Belgium", iso: "BE", dialCode: "+32" },
+  { country: "Brazil", iso: "BR", dialCode: "+55" },
+  { country: "Canada", iso: "CA", dialCode: "+1" },
+  { country: "China", iso: "CN", dialCode: "+86" },
+  { country: "Denmark", iso: "DK", dialCode: "+45" },
+  { country: "Egypt", iso: "EG", dialCode: "+20" },
+  { country: "Finland", iso: "FI", dialCode: "+358" },
+  { country: "France", iso: "FR", dialCode: "+33" },
+  { country: "Germany", iso: "DE", dialCode: "+49" },
+  { country: "Greece", iso: "GR", dialCode: "+30" },
+  { country: "Hong Kong", iso: "HK", dialCode: "+852" },
+  { country: "India", iso: "IN", dialCode: "+91" },
+  { country: "Indonesia", iso: "ID", dialCode: "+62" },
+  { country: "Ireland", iso: "IE", dialCode: "+353" },
+  { country: "Israel", iso: "IL", dialCode: "+972" },
+  { country: "Italy", iso: "IT", dialCode: "+39" },
+  { country: "Japan", iso: "JP", dialCode: "+81" },
+  { country: "Kenya", iso: "KE", dialCode: "+254" },
+  { country: "Malaysia", iso: "MY", dialCode: "+60" },
+  { country: "Mexico", iso: "MX", dialCode: "+52" },
+  { country: "Nepal", iso: "NP", dialCode: "+977" },
+  { country: "Netherlands", iso: "NL", dialCode: "+31" },
+  { country: "New Zealand", iso: "NZ", dialCode: "+64" },
+  { country: "Nigeria", iso: "NG", dialCode: "+234" },
+  { country: "Norway", iso: "NO", dialCode: "+47" },
+  { country: "Pakistan", iso: "PK", dialCode: "+92" },
+  { country: "Philippines", iso: "PH", dialCode: "+63" },
+  { country: "Poland", iso: "PL", dialCode: "+48" },
+  { country: "Portugal", iso: "PT", dialCode: "+351" },
+  { country: "Qatar", iso: "QA", dialCode: "+974" },
+  { country: "Russia", iso: "RU", dialCode: "+7" },
+  { country: "Saudi Arabia", iso: "SA", dialCode: "+966" },
+  { country: "Singapore", iso: "SG", dialCode: "+65" },
+  { country: "South Africa", iso: "ZA", dialCode: "+27" },
+  { country: "South Korea", iso: "KR", dialCode: "+82" },
+  { country: "Spain", iso: "ES", dialCode: "+34" },
+  { country: "Sri Lanka", iso: "LK", dialCode: "+94" },
+  { country: "Sweden", iso: "SE", dialCode: "+46" },
+  { country: "Switzerland", iso: "CH", dialCode: "+41" },
+  { country: "Taiwan", iso: "TW", dialCode: "+886" },
+  { country: "Thailand", iso: "TH", dialCode: "+66" },
+  { country: "Turkey", iso: "TR", dialCode: "+90" },
+  { country: "Ukraine", iso: "UA", dialCode: "+380" },
+  { country: "United Arab Emirates", iso: "AE", dialCode: "+971" },
+  { country: "United Kingdom", iso: "GB", dialCode: "+44" },
+  { country: "United States", iso: "US", dialCode: "+1" },
+  { country: "Vietnam", iso: "VN", dialCode: "+84" },
+];
 
 export default function Login() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [isRegister, setIsRegister] = useState(searchParams.get("mode") === "register");
   const [isAdminLogin, setIsAdminLogin] = useState(searchParams.get("mode") === "admin");
+  const [phoneCountry, setPhoneCountry] = useState("IN");
   const [form, setForm] = useState({ role: "patient", name: "", email: "", password: "", phone: "", age: "", gender: "", speciality: "", degree: "", experience: "", fees: "", licenseNumber: "" });
   const [error, setError] = useState("");
   const [specializations, setSpecializations] = useState([]);
@@ -90,7 +144,7 @@ export default function Login() {
           name: form.name,
           email: form.email,
           password: form.password,
-          phone: form.phone,
+          phone: `${phoneCountries.find((country) => country.iso === phoneCountry)?.dialCode || "+91"} ${form.phone.trim()}`,
           ...(form.role === "patient"
             ? { age: form.age, gender: form.gender }
             : {
@@ -143,7 +197,14 @@ export default function Login() {
             {isRegister && <>
               <label>Register as<select name="role" value={form.role} onChange={update}><option value="patient">Patient</option><option value="doctor">Doctor</option></select></label>
               <label>Full name<input name="name" value={form.name} onChange={update} placeholder="e.g. Alex Morgan" autoComplete="name" minLength={2} maxLength={80} required /></label>
-              <label>Phone number<input name="phone" type="tel" value={form.phone} onChange={update} placeholder="+1 555 0100" autoComplete="tel" minLength={7} maxLength={30} required /></label>
+              <label>Mobile number
+                <span className="auth-phone-field">
+                  <select aria-label="Country calling code" value={phoneCountry} onChange={(event) => setPhoneCountry(event.target.value)}>
+                    {phoneCountries.map((country) => <option value={country.iso} key={country.iso}>{country.country} ({country.dialCode})</option>)}
+                  </select>
+                  <input name="phone" type="tel" inputMode="tel" value={form.phone} onChange={update} placeholder="Mobile number" autoComplete="tel-national" minLength={5} maxLength={22} required />
+                </span>
+              </label>
               {form.role === "patient" ? <>
                 <div className="manage-form-row">
                   <label>Age<input name="age" type="number" value={form.age} onChange={update} min="1" max="120" required /></label>

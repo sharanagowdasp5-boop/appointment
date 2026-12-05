@@ -109,7 +109,7 @@ try {
       user = await User.create({
         name: `Development Patient ${number}`,
         email,
-        phone: `+91 90000 200${number}`,
+        phone: `+91 ${number}`,
         role: "patient",
         passwordHash: await bcrypt.hash(randomBytes(32).toString("hex"), 12),
       });
