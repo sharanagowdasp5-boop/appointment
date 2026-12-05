@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useApp } from "../Context/AppContext";
 import DoctorImage from "../Components/DoctorImage";
@@ -9,6 +9,7 @@ const emptyFamilyForm = { name: "", relationship: "", dateOfBirth: "", gender: "
 export default function Profile() {
   const { user, setUser, signOut } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
   const [doctor, setDoctor] = useState(null);
   const [familyMembers, setFamilyMembers] = useState([]);
   const [familyForm, setFamilyForm] = useState(emptyFamilyForm);
@@ -88,6 +89,14 @@ export default function Profile() {
     loadPatientResources();
     return () => { active = false; };
   }, [user?.role]);
+
+  useEffect(() => {
+    if (loading || !location.hash) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [loading, location.hash]);
 
   const update = (event) => setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
   const updateFamilyForm = (event) => setFamilyForm((current) => ({ ...current, [event.target.name]: event.target.value }));
@@ -207,7 +216,7 @@ export default function Profile() {
       {notice && <div className="success-banner" role="status"><span>✓</span>{notice}<button onClick={() => setNotice("")} aria-label="Dismiss">×</button></div>}
       {doctor?.approvalStatus === "pending" && <div className="profile-review-note" role="status">Your doctor profile is awaiting hospital review. It will appear in the directory after approval.</div>}
       {doctor?.approvalStatus === "rejected" && <div className="inline-error error-banner" role="alert">Your doctor registration was not approved. Contact the hospital administrator for details.</div>}
-      <section className="staff-card profile-card">
+      <section className="staff-card profile-card" id="profile-details">
         <form className="manage-form profile-form" onSubmit={save}>
           <div className="staff-section-heading"><div><h2>Personal information</h2><p>{user?.role === "doctor" ? "Changes to clinical qualifications are sent back for review." : "These details are kept with your private account."}</p></div><span className="status-pill">{user?.role}</span></div>
           <label>Full name<input name="name" value={form.name} onChange={update} minLength="2" maxLength="80" required /></label>
@@ -240,7 +249,7 @@ export default function Profile() {
           <button type="submit" className="button button-primary button-small" disabled={saving}>{saving ? "Saving profile…" : "Save changes"}</button>
         </form>
       </section>
-      <section className="staff-card profile-security-card" aria-labelledby="account-access-heading">
+      <section className="staff-card profile-security-card" id="account-settings" aria-labelledby="account-access-heading">
         <div><h2 id="account-access-heading">Account access</h2><p>Log out to end your session on this device.</p></div>
         <button type="button" className="button button-outline button-small profile-logout-button" onClick={logout}>Log out</button>
       </section>
@@ -268,7 +277,7 @@ export default function Profile() {
             <button type="submit" className="button button-outline button-small" disabled={savingFamilyMember}>{savingFamilyMember ? "Adding profile…" : "Add family profile"}</button>
           </form>
         </section>
-        <section className="staff-card medical-records-card">
+        <section className="staff-card medical-records-card" id="medical-records">
           <div className="staff-section-heading"><div><h2>Medical records</h2><p>Private records shared with your account by your care team.</p></div><span className="appointment-count">{medicalRecords.length} records</span></div>
           <p className="record-privacy-note">Record details are loaded only for your signed-in patient account. Contact your care team if something looks incorrect.</p>
           {recordsError && <p className="inline-error" role="alert">Medical records could not be loaded: {recordsError}</p>}

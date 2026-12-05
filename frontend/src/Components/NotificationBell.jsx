@@ -51,7 +51,7 @@ export default function NotificationBell({ user }) {
     if (failedCount) setError(`${failedCount} notification${failedCount === 1 ? "" : "s"} could not be marked read. Please try again.`);
   };
   return (
-    <div className="notification-wrap">
+    <div className="notification-wrap" id="notifications">
       <button className="notification-button" onClick={() => setOpen(!open)} aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`} aria-expanded={open}>
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
         {unread > 0 && <span>{unread > 9 ? "9+" : unread}</span>}

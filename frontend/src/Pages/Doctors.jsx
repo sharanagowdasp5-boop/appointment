@@ -15,8 +15,11 @@ export default function Doctors() {
   const [specialityError, setSpecialityError] = useState("");
   const [query, setQuery] = useState(searchParams.get("q") || "");
   const [selected, setSelected] = useState(speciality || "All specialties");
-  const [selectedHospital, setSelectedHospital] = useState("");
+  const [selectedHospital, setSelectedHospital] = useState(searchParams.get("hospitalId") || "");
+  const [selectedCity, setSelectedCity] = useState("");
   const [maximumFee, setMaximumFee] = useState("");
+  const [minimumExperience, setMinimumExperience] = useState("");
+  const [minimumRating, setMinimumRating] = useState("");
   const [sortBy, setSortBy] = useState("rating");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -26,6 +29,11 @@ export default function Doctors() {
     setSelected(nextSelection);
     if (speciality) setSpecialities((current) => [...new Set([...current, nextSelection])].sort());
   }, [speciality]);
+
+  useEffect(() => {
+    setQuery(searchParams.get("q") || "");
+    setSelectedHospital(searchParams.get("hospitalId") || "");
+  }, [searchParams]);
 
   useEffect(() => {
     let active = true;
@@ -55,14 +63,19 @@ export default function Doctors() {
     .map((doctor) => [doctor.hospital._id, doctor.hospital.name])).entries()]
     .map(([id, name]) => ({ id, name }))
     .sort((first, second) => first.name.localeCompare(second.name)), [doctors]);
+  const cityOptions = useMemo(() => [...new Set(doctors.map((doctor) => doctor.hospital?.address?.city).filter(Boolean))].sort((first, second) => first.localeCompare(second)), [doctors]);
 
   const visibleDoctors = useMemo(() => doctors.filter((doctor) => {
     const matchesSpeciality = selected === "All specialties" || doctor.speciality?.toLowerCase() === selected.toLowerCase();
-    const terms = `${doctor.name} ${doctor.speciality} ${doctor.hospital?.name || ""}`.toLowerCase();
+    const terms = `${doctor.name} ${doctor.speciality} ${doctor.hospital?.name || ""} ${doctor.hospital?.address?.city || ""} ${doctor.hospital?.address?.region || ""}`.toLowerCase();
     const matchesHospital = !selectedHospital || doctor.hospital?._id === selectedHospital;
+    const matchesCity = !selectedCity || doctor.hospital?.address?.city?.toLowerCase() === selectedCity.toLowerCase();
     const fee = Number(doctor.fees);
     const matchesFee = !maximumFee || (hasFee(doctor.fees) && fee <= Number(maximumFee));
-    return matchesSpeciality && matchesHospital && matchesFee && terms.includes(query.trim().toLowerCase());
+    const experience = Number.parseFloat(String(doctor.experience || "").match(/\d+(\.\d+)?/)?.[0] || "0");
+    const matchesExperience = !minimumExperience || experience >= Number(minimumExperience);
+    const matchesRating = !minimumRating || (Number(doctor.rating) || 0) >= Number(minimumRating);
+    return matchesSpeciality && matchesHospital && matchesCity && matchesFee && matchesExperience && matchesRating && terms.includes(query.trim().toLowerCase());
   }).sort((first, second) => {
     if (sortBy === "fee-asc" || sortBy === "fee-desc") {
       const firstHasFee = hasFee(first.fees);
@@ -74,7 +87,7 @@ export default function Doctors() {
     }
     if (sortBy === "name") return first.name.localeCompare(second.name);
     return (Number(second.rating) || 0) - (Number(first.rating) || 0) || first.name.localeCompare(second.name);
-  }), [doctors, selected, query, selectedHospital, maximumFee, sortBy]);
+  }), [doctors, selected, query, selectedHospital, selectedCity, maximumFee, minimumExperience, minimumRating, sortBy]);
 
   const chooseSpecialty = (value) => {
     setSelected(value);
@@ -83,7 +96,10 @@ export default function Doctors() {
   };
   const updateQuery = (value) => {
     setQuery(value);
-    setSearchParams(value ? { q: value } : {}, { replace: true });
+    const params = new URLSearchParams(searchParams);
+    if (value) params.set("q", value);
+    else params.delete("q");
+    setSearchParams(params, { replace: true });
   };
 
   return (
@@ -95,9 +111,12 @@ export default function Doctors() {
       </div>
       <div className="directory-filter-row">
         <label className="select-wrap"><span className="sr-only">Filter by hospital</span><select aria-label="Filter by hospital" value={selectedHospital} onChange={(event) => setSelectedHospital(event.target.value)}><option value="">All hospitals</option>{hospitalOptions.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select><span aria-hidden="true">⌄</span></label>
+        <label className="select-wrap"><span className="sr-only">Filter by city</span><select aria-label="Filter by city" value={selectedCity} onChange={(event) => setSelectedCity(event.target.value)}><option value="">All locations</option>{cityOptions.map((city) => <option value={city} key={city}>{city}</option>)}</select><span aria-hidden="true">⌄</span></label>
         <label className="directory-fee-filter">Maximum fee <span>₹</span><input type="number" min="0" step="100" value={maximumFee} onChange={(event) => setMaximumFee(event.target.value)} placeholder="Any fee" aria-label="Maximum consultation fee in rupees" /></label>
+        <label className="select-wrap"><span className="sr-only">Minimum experience</span><select aria-label="Filter by minimum experience" value={minimumExperience} onChange={(event) => setMinimumExperience(event.target.value)}><option value="">Any experience</option><option value="1">1+ years</option><option value="5">5+ years</option><option value="10">10+ years</option><option value="15">15+ years</option></select><span aria-hidden="true">⌄</span></label>
+        <label className="select-wrap"><span className="sr-only">Minimum rating</span><select aria-label="Filter by minimum rating" value={minimumRating} onChange={(event) => setMinimumRating(event.target.value)}><option value="">Any rating</option><option value="3">3+ stars</option><option value="4">4+ stars</option><option value="4.5">4.5+ stars</option></select><span aria-hidden="true">⌄</span></label>
         <label className="select-wrap"><span className="sr-only">Sort doctors</span><select aria-label="Sort doctors" value={sortBy} onChange={(event) => setSortBy(event.target.value)}><option value="rating">Top rated</option><option value="fee-asc">Fee: low to high</option><option value="fee-desc">Fee: high to low</option><option value="name">Name: A to Z</option></select><span aria-hidden="true">⌄</span></label>
-        {(selectedHospital || maximumFee) && <button type="button" className="text-link filter-clear-button" onClick={() => { setSelectedHospital(""); setMaximumFee(""); }}>Clear extra filters</button>}
+        {(selectedHospital || selectedCity || maximumFee || minimumExperience || minimumRating) && <button type="button" className="text-link filter-clear-button" onClick={() => { setSelectedHospital(""); setSelectedCity(""); setMaximumFee(""); setMinimumExperience(""); setMinimumRating(""); setSearchParams(query ? { q: query } : {}, { replace: true }); }}>Clear extra filters</button>}
       </div>
       <div className="specialty-filters" role="group" aria-label="Browse doctors by specialty">
         {["All specialties", ...specialities].map((item, index) => <button key={item} type="button" className={`specialty-chip${selected.toLowerCase() === item.toLowerCase() ? " active" : ""}`} style={{ animationDelay: `${index * 45}ms` }} aria-pressed={selected.toLowerCase() === item.toLowerCase()} onClick={() => chooseSpecialty(item)}>{item}</button>)}
@@ -109,7 +128,7 @@ export default function Doctors() {
           {visibleDoctors.map((doctor) => (
             <button className="doctor-card" key={doctor._id} onClick={() => navigate(`/appointment/${doctor._id}`)}>
               <div className="doctor-photo-wrap"><DoctorImage src={doctor.image} name={doctor.name} alt="" /><span className="availability-tag"><i /> Verified</span></div>
-              <div className="doctor-card-content"><div className="doctor-name-row"><strong>{doctor.name}</strong>{doctor.rating > 0 && <span className="doctor-rating">★ {doctor.rating}</span>}</div><p>{doctor.speciality}</p><div className="doctor-card-foot"><span>{doctor.hospital?.name || doctor.experience || "MediBook clinician"}</span><span className="card-arrow">Book appointment <span aria-hidden="true">→</span></span></div></div>
+              <div className="doctor-card-content"><div className="doctor-name-row"><strong>{doctor.name}</strong>{doctor.rating > 0 && <span className="doctor-rating">★ {doctor.rating}</span>}</div><p>{doctor.speciality}</p><div className="doctor-directory-credentials">{doctor.degree && <span>{doctor.degree}</span>}{doctor.experience && <span>{doctor.experience}</span>}{hasFee(doctor.fees) && <span>₹{doctor.fees}</span>}</div><div className="doctor-card-foot"><span>{doctor.hospital?.name || doctor.hospital?.address?.city || "MediBook clinician"}</span><span className="card-arrow">Book appointment <span aria-hidden="true">→</span></span></div></div>
             </button>
           ))}
         </div>

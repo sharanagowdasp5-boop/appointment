@@ -1,6 +1,7 @@
 import axios from "axios";
 
 const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+export const API_ORIGIN = API_URL;
 const client = axios.create({
   baseURL: `${API_URL}/api`,
   timeout: 20000,
@@ -26,7 +27,9 @@ export async function api(path, options = {}) {
   } catch (error) {
     const message = error.response?.data?.message
       || (error.request ? "The API is unavailable. Check your connection and try again." : "We couldn't complete your request. Please try again.");
-    throw new Error(message);
+    const requestError = new Error(message);
+    requestError.details = error.response?.data?.details;
+    throw requestError;
   }
 }
 

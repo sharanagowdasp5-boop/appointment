@@ -1,14 +1,17 @@
 # MediBook Hospital Appointment System
 
-MediBook is a full-stack hospital appointment application with a responsive React/Vite/Tailwind frontend and a Node/Express/MongoDB API. Patients can search and sort clinicians, request and manage appointments, view scheduled visits in a calendar, export their visit list, keep family contact profiles, and review their care history. Doctors can manage availability, appointment requests, and encrypted records for completed visits after administrator approval. Administrators manage users, clinician verification, hospitals, departments, appointments, exports, and analytics.
+MediBook is a full-stack hospital appointment application with a responsive React/Vite/Tailwind frontend and a Node/Express/MongoDB API. Patients can search and sort clinicians, request and manage appointments, view scheduled visits in a calendar, export their visit list, keep family contact profiles, and review their care history. Approved doctors can manage appointment requests and dated availability, create encrypted clinical records and prescriptions for completed visits, and view verified payment totals and patient reviews. Administrators manage users, clinician verification, hospitals, departments, appointments, exports, and analytics.
 Administrators can use `/admin` (also available at `/dashboard`). The `staff_admin` role is supported alongside the existing administrator roles; only server-provisioned accounts can use administrative APIs.
 The admin dashboard includes hospital bed inventories. Staff enter verified capacity and current occupancy per hospital; the dashboard computes availability and refreshes saved figures every 30 seconds. It is not connected to an external hospital information system, so figures must be updated by authorized staff.
+The doctor workspace uses database-backed appointment, review, and verified payment data. Doctors can review and search paginated appointments, manage a daily/weekly/monthly calendar, accept or decline requests, check in patients, start and complete consultations, record no-shows, cancel or reschedule with reasons, view authorized patient history, request follow-ups, and block availability dates. Slot changes are published through authenticated Socket.IO events with polling fallback. Availability is published for individual dates; recurring workweeks, video-call service, payout settlement, and AI-assisted clinical documentation are not connected. Prescriptions are stored as encrypted records and can be printed or saved as PDF through the browser.
 
-The application also includes Razorpay checkout, in-app notification management, encrypted medical-record storage, patient reviews, and a Gemini-powered hospital-information assistant. Patients can open their own record timeline; assigned clinicians can add notes after completed visits. The assistant is restricted to public hospital/department information and appointment navigation; it does not diagnose, triage, or recommend treatment.
+The application also includes Razorpay checkout, in-app notification management, encrypted medical-record storage, patient reviews, and a Gemini-powered hospital-information assistant. Patients can add self-reported history, upload and organize PDF/JPEG/PNG reports in authenticated Cloudinary storage, and grant or revoke access for treating doctors. Previews and downloads use five-minute signed URLs. Doctors can access their own records and patient-shared records only for an assigned active care relationship. Administrators can monitor storage and access metadata without viewing clinical contents; the configured retention policy is manual with no automatic deletion. The assistant is restricted to public hospital/department information and appointment navigation; it does not diagnose, triage, or recommend treatment.
 
 The patient appointment dashboard includes an opt-in live location map, nearby hospital list, and doctor matches. GPS is requested only after the patient chooses to share it and continues until they stop tracking or leave the page; nearby matches use approved doctor/hospital records and actual open appointment slots. Distances are straight-line and travel-time figures are rough estimates, not live routing. OpenStreetMap provides map tiles and Google Maps opens directions externally. Hospital locations and emergency-department status must be entered by an administrator; no map or doctor data is fabricated.
 
 Emergency assistance uses a local, non-diagnostic warning-sign check. Symptom text stays in the browser and is not sent or stored; the check is not medically reviewed, cannot assess every emergency, and must never delay calling local emergency services. The authenticated SOS action stores the submitted location in an emergency request and notifies the hospital team; it does not dispatch an ambulance. The emergency page can map configured facilities, order them by straight-line distance when location is shared, and open verified contacts or directions. Emergency phone links appear only when hospital contact details are verified. Doctor matches use transparent data-based ranking, not AI diagnosis or medical advice.
+
+Administrators can monitor patient-shared emergency request locations on the dashboard map and update requests through acknowledged, in-progress, and closed states. The dashboard receives authenticated Socket.IO events with a 30-second polling fallback. These status changes are audit logged; they do not assign or dispatch an ambulance.
 
 ## Requirements
 
@@ -28,7 +31,7 @@ Emergency assistance uses a local, non-diagnostic warning-sign check. Symptom te
    npm install
    ```
 
-   Set `MONGODB_URI`, a random `JWT_SECRET` with at least 32 characters, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in `backend/.env`. `CLIENT_ORIGIN` is a comma-separated list of exact frontend origins; do not include paths. Enable optional integrations by setting `GEMINI_API_KEY` and Razorpay credentials. Doctor profile image uploads require the backend-only Cloudinary credentials.
+   Set `MONGODB_URI`, a random `JWT_SECRET` with at least 32 characters, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in `backend/.env`. `CLIENT_ORIGIN` is a comma-separated list of exact frontend origins; do not include paths. To enable doctor profile and medical document uploads, create a Cloudinary account and copy its cloud name, API key, and API secret from the Cloudinary dashboard into `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `backend/.env`. Keep the API secret on the backend only. Restart the backend after changing environment variables. Enable optional integrations by setting `GEMINI_API_KEY` and Razorpay credentials.
 
    Generate an AES-256-GCM key for medical records:
 
@@ -43,7 +46,7 @@ Emergency assistance uses a local, non-diagnostic warning-sign check. Symptom te
    npm run dev
    ```
 
-   The API listens on `http://localhost:4000`. The seed script creates a local development hospital, departments, sample clinicians, and availability. Set `DOCTOR_PASSWORD` before seeding if clinician login accounts are needed. Do not use the development seed accounts or sample records in production. The administrator account is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+   The API listens on `http://localhost:4000`. The seed script creates a local development hospital, departments, sample clinicians, and availability, and refuses to run when `NODE_ENV=production`. Set `DOCTOR_PASSWORD` before seeding if clinician login accounts are needed. Do not use the development seed accounts or sample records in production. The administrator account is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
    To create or reset only the configured admin account without adding sample data, run `npm run seed:admin`. It refuses to elevate an existing non-admin account.
    To add 10 clearly labeled development doctors, 10 test patient accounts, and sample appointment availability, run `npm run seed:demo`. This command is idempotent and refuses to run with `NODE_ENV=production`. Demo doctors use the bundled local portraits; demo patients receive random, undisclosed passwords and cannot sign in.
 
@@ -97,22 +100,43 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `GET` | `/api/doctors/:id/availability?from=YYYY-MM-DD&to=YYYY-MM-DD` | Public availability lookup |
 | `GET`, `POST` | `/api/emergency/hospitals`, `/api/emergency/requests` | Emergency facility lookup and authenticated SOS request |
 | `GET` | `/api/emergency/requests/me` | Current user’s emergency request history |
+| `GET`, `PATCH` | `/api/emergency/requests`, `/api/emergency/requests/:id/status` | Staff-only emergency queue and validated status transitions |
 | `GET`, `POST`, `DELETE` | `/api/family` | Patient-owned family contact profiles |
 | `GET`, `PATCH` | `/api/doctors/me` | Doctor profile |
+| `GET` | `/api/doctors/me/dashboard` | Doctor-only all-time appointment/payment aggregates and seven-day appointment counts |
+| `GET` | `/api/doctors/me/reviews` | Doctor’s latest patient reviews and total review count |
 | `POST` | `/api/doctors/me/image` | Doctor uploads their own JPEG, PNG, or WebP profile image (5 MB max) |
-| `POST` | `/api/doctors/:id/availability` | Doctor’s own or admin-managed availability |
+| `POST` | `/api/doctors/:id/availability` | Doctor’s own or admin-managed availability and blocked dates |
 | `GET` | `/api/hospitals`, `/api/departments` | Active hospital/department directory; public contact fields appear only after admin verification |
 | `POST` | `/api/newsletter`, `/api/newsletter/unsubscribe` | Save an opted-in newsletter address or remove its subscription (rate limited) |
 | `POST` | `/api/appointments` | Patient requests a slot |
-| `GET` | `/api/appointments/me` | Patient’s, doctor’s, or admin’s appointments |
-| `PATCH` | `/api/appointments/:id/status` | Doctor/admin accepts or rejects a pending request |
-| `PATCH` | `/api/appointments/:id/cancel` | Patient/admin cancels an active appointment |
-| `PATCH` | `/api/appointments/:id/reschedule` | Patient reschedules to an available slot |
-| `PATCH` | `/api/appointments/:id/complete` | Assigned doctor/admin completes a confirmed visit |
+| `GET` | `/api/appointments/me` | Paginated appointments with status, date, patient, and search filters |
+| `GET`, `POST` | `/api/patients/me/addresses` | Patient-owned saved addresses for appointment booking |
+| `PATCH`, `DELETE` | `/api/patients/me/addresses/:addressId` | Update or remove one of the patient’s saved addresses |
+| `GET` | `/api/appointments/:id/details` | Assigned doctor or authorized staff views appointment details and permitted patient history |
+| `PATCH` | `/api/appointments/:id/status` | Doctor/admin advances an appointment through validated workflow statuses |
+| `PATCH` | `/api/appointments/:id/cancel` | Patient/admin cancels an active appointment; assigned doctors must include a reason |
+| `PATCH` | `/api/appointments/:id/reschedule` | Patient or assigned doctor reschedules to an available slot |
+| `PATCH` | `/api/appointments/:id/complete` | Assigned doctor/admin completes an in-consultation visit |
+| `POST` | `/api/appointments/:id/follow-up` | Assigned doctor requests a new pending follow-up appointment |
 | `GET` | `/api/notifications` | Current user’s notifications |
 | `PATCH` | `/api/notifications/:id/read` | Mark own notification as read |
-| `POST` | `/api/payments/order`, `/api/payments/verify` | Patient payment order and signature verification |
-| `GET`, `POST` | `/api/medical-records` | Read own records or add a record for a completed visit (doctor/admin) |
+| `GET` | `/api/payments/options` | Patient-only payment methods available from the backend configuration |
+| `POST` | `/api/payments/order`, `/api/payments/verify` | Patient Razorpay order and server-side signature plus captured-payment verification |
+| `POST` | `/api/payments/failure` | Record a failed payment only after confirming its state with Razorpay |
+| `GET` | `/api/payments/me` | Patient-only payment history without provider identifiers |
+| `GET` | `/api/payments/:id/receipt` | Patient-only receipt data for a verified, paid transaction |
+| `POST` | `/api/payments/:id/refund` | Admin or hospital-admin requests a verified provider refund; cash refunds require separate confirmation |
+| `GET` | `/api/admin/payments` | Authorized staff payment list, filters, and collection/refund summary |
+| `PATCH` | `/api/admin/payments/:id/cash-collected` | Reception/admin confirms cash collection for an eligible appointment |
+| `PATCH` | `/api/payments/:id/refund/confirm` | Authorized staff records completion of a pending cash refund |
+| `GET`, `POST` | `/api/medical-records` | Patient record history; assigned doctors can query `?patientId=...` for their own and explicitly shared records; patients can add self-reported history |
+| `POST` | `/api/medical-records/upload` | Patient upload or assigned doctor upload of PDF/JPEG/PNG (5 MB max), with category, description, and record date |
+| `GET` | `/api/medical-records/share-options` | Patient-only list of active treating doctors eligible for record sharing |
+| `PATCH` | `/api/medical-records/:id/share` | Patient grants or revokes a specific treating doctor's access to a record |
+| `GET` | `/api/medical-records/:id/preview`, `/download` | Patient or explicitly authorized treating doctor; five-minute signed file access |
+| `DELETE` | `/api/medical-records/:id` | Patient deletes a private file they personally uploaded |
+| `GET` | `/api/admin/medical-records/overview` | Admin-only storage counts, upload-error metrics, manual-retention policy, and metadata-only access audit |
 | `POST` | `/api/reviews` | Patient review for a completed visit |
 | `GET` | `/api/admin/analytics`, `/api/admin/users`, `/api/admin/doctors`, `/api/admin/specializations`, `/api/admin/hospitals`, `/api/admin/newsletter` | Admin analytics, accounts, clinicians, contact settings, and saved newsletter subscriptions |
 | `GET` | `/api/admin/bed-availability` | Protected bed capacity and occupancy summary for configured hospitals |
@@ -129,7 +153,7 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `POST` | `/api/admin/doctors/:id/image` | Authorized admin uploads a doctor profile image (5 MB max) |
 | `PATCH` | `/api/admin/users/:id/status` | Admin activates/deactivates a user |
 
-All API responses use JSON. Validation errors return `400`; unauthenticated requests return `401`; role/ownership failures return `403`; missing resources return `404`; duplicate account or slot conflicts return `409`. Appointment slots are reserved atomically and protected by a unique active-slot index. Rejections and cancellations release the slot.
+All API responses use JSON. Validation errors return `400`; unauthenticated requests return `401`; role/ownership failures return `403`; missing resources return `404`; duplicate account or slot conflicts return `409`. Appointment slots are reserved atomically and protected by a unique active-slot index. Rejections, cancellations, and no-shows release the slot and cancel pending payment records; payments already verified as paid remain recorded and may require an authorized refund. Cash at Hospital stays pending until an authorized receptionist or staff member records collection. Appointment status and reschedule history is stored with each appointment.
 
 Patient management records access to patient lists, profiles, exports, updates, and account status changes in `AuditLog`. The CSV export excludes medical-record contents and protects spreadsheet formula-like values. Patient accounts are deactivated rather than permanently deleted so appointment and audit history remain intact. Admin appointment status changes follow `pending → confirmed → checked-in → in-consultation → completed`; pending appointments may instead be rejected or cancelled, and confirmed appointments may be cancelled.
 
@@ -146,7 +170,7 @@ npm run lint
 npm run build
 ```
 
-The backend tests cover model/index constraints, registration validation, appointment statuses, and hospital-time calculations. Run these checks after changes and before deployment.
+The backend tests cover model/index constraints, registration validation, appointment workflow transitions, a mocked concurrent booking race, and hospital-time calculations. The race test verifies route-level handling of competing requests; verify concurrency against the configured MongoDB deployment before production.
 
 ## GitHub and Render deployment
 

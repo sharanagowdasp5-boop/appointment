@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { api, downloadFile, formatDate, hospitalDate } from "../lib/api";
 import { useApp } from "../Context/AppContext";
+import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
+
+const AdminEmergencyPanel = lazy(() => import("../Components/AdminEmergencyPanel.jsx"));
 
 const initialHospital = { name: "", phone: "", city: "", latitude: "", longitude: "", hasEmergencyDepartment: false };
 const emptyContactForm = {
@@ -19,14 +23,24 @@ const bedInventoryFields = [
 ];
 const adminSectionLinks = [
   ["admin-overview", "Overview"],
+  ["admin-payments", "Payments"],
+  ["admin-emergencies", "Emergencies"],
   ["admin-beds", "Beds"],
   ["admin-appointments", "Appointments"],
   ["admin-locations", "Care team"],
   ["admin-patients", "Patients"],
+  ["admin-medical-records", "Medical-record audit"],
 ];
 
 function bedFormValues(inventory) {
   return Object.fromEntries(bedInventoryFields.map(([key]) => [key, inventory?.[key] == null ? "" : String(inventory[key])]));
+}
+
+function formatBytes(value) {
+  if (!Number.isFinite(value) || value <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  const unit = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
+  return `${(value / 1024 ** unit).toFixed(unit ? 1 : 0)} ${units[unit]}`;
 }
 
 function BedInventoryEditor({ hospital, saving, busy, onSave }) {
@@ -66,7 +80,10 @@ function BedInventoryEditor({ hospital, saving, busy, onSave }) {
 
 export default function StaffDashboard() {
   const { user } = useApp();
+  const location = useLocation();
   const isAdmin = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"].includes(user?.role);
+  const canManageMedicalRecords = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
+  const canManageRefunds = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
   const [analytics, setAnalytics] = useState(null);
   const [appointments, setAppointments] = useState([]);
   const [doctor, setDoctor] = useState(null);
@@ -82,6 +99,9 @@ export default function StaffDashboard() {
   const [patientDetails, setPatientDetails] = useState(null);
   const [patientForm, setPatientForm] = useState({ name: "", email: "", phone: "", password: "" });
   const [adminAppointments, setAdminAppointments] = useState([]);
+  const [adminPayments, setAdminPayments] = useState([]);
+  const [paymentSummary, setPaymentSummary] = useState(null);
+  const [paymentFilter, setPaymentFilter] = useState("");
   const [appointmentPage, setAppointmentPage] = useState({ page: 1, pageSize: 10, total: 0, totalPages: 0 });
   const [appointmentFilters, setAppointmentFilters] = useState({ search: "", status: "", from: "", to: "" });
   const [newsletterSubscriptions, setNewsletterSubscriptions] = useState([]);
@@ -106,6 +126,8 @@ export default function StaffDashboard() {
   const [bedError, setBedError] = useState("");
   const [bedCheckedAt, setBedCheckedAt] = useState(null);
   const [savingBedHospital, setSavingBedHospital] = useState("");
+  const [medicalRecordOverview, setMedicalRecordOverview] = useState(null);
+  const [medicalRecordError, setMedicalRecordError] = useState("");
 
   const loadBedAvailability = useCallback(async (isCurrent = () => true) => {
     try {
@@ -127,10 +149,12 @@ export default function StaffDashboard() {
       const { appointments: upcoming } = await api("/appointments/me");
       setAppointments(upcoming || []);
       if (isAdmin) {
-        const [stats, hospitalData, departmentData, doctorData, userData, specializationData, newsletterData, patientData, appointmentData] = await Promise.all([
+        const adminRequests = [
           api("/admin/analytics"), api("/admin/hospitals"), api("/departments"), api("/admin/doctors"), api("/admin/users"), api("/admin/specializations"), api("/admin/newsletter"),
-          api("/admin/patients?page=1&pageSize=10"), api("/admin/appointments?page=1&pageSize=10"),
-        ]);
+          api("/admin/patients?page=1&pageSize=10"), api("/admin/appointments?page=1&pageSize=10"), api("/admin/payments?page=1&pageSize=25"),
+        ];
+        if (canManageMedicalRecords) adminRequests.push(api("/admin/medical-records/overview"));
+        const [stats, hospitalData, departmentData, doctorData, userData, specializationData, newsletterData, patientData, appointmentData, paymentData, recordOverview] = await Promise.all(adminRequests);
         setAnalytics(stats);
         setHospitals(hospitalData.hospitals || []);
         setDepartments(departmentData.departments || []);
@@ -142,16 +166,24 @@ export default function StaffDashboard() {
         setPatientPage({ page: patientData.page, pageSize: patientData.pageSize, total: patientData.total, totalPages: patientData.totalPages });
         setAdminAppointments(appointmentData.appointments || []);
         setAppointmentPage({ page: appointmentData.page, pageSize: appointmentData.pageSize, total: appointmentData.total, totalPages: appointmentData.totalPages });
+        setAdminPayments(paymentData.payments || []);
+        setPaymentSummary(paymentData.summary || null);
+        if (canManageMedicalRecords) {
+          setMedicalRecordOverview(recordOverview);
+          setMedicalRecordError("");
+        }
       } else {
         const result = await api("/doctors/me");
         setDoctor(result.doctor);
       }
     } catch (requestError) {
       setError(requestError.message);
+      if (canManageMedicalRecords) setMedicalRecordError(requestError.message);
     } finally {
       setLoading(false);
     }
   };
+  useAppointmentUpdates(() => refresh());
 
   const setDoctorApproval = async (doctorId, status) => {
     setError("");
@@ -261,6 +293,49 @@ export default function StaffDashboard() {
     } catch (requestError) { setError(requestError.message); }
   };
 
+  const loadAdminPayments = async (status = paymentFilter) => {
+    setError("");
+    try {
+      const query = new URLSearchParams({ page: "1", pageSize: "25" });
+      if (status) query.set("status", status);
+      const result = await api(`/admin/payments?${query.toString()}`);
+      setAdminPayments(result.payments || []);
+      setPaymentSummary(result.summary || null);
+    } catch (requestError) { setError(requestError.message); }
+  };
+
+  const collectCashPayment = async (paymentId) => {
+    if (!window.confirm("Confirm that the full cash amount was received at the hospital reception?")) return;
+    setError("");
+    try {
+      await api(`/admin/payments/${paymentId}/cash-collected`, { method: "PATCH" });
+      setNotice("Cash collection recorded and receipt generated.");
+      await loadAdminPayments();
+    } catch (requestError) { setError(requestError.message); }
+  };
+
+  const requestPaymentRefund = async (payment) => {
+    const reason = window.prompt("Enter the reason for this refund:");
+    if (!reason?.trim()) return;
+    setError("");
+    try {
+      await api(`/payments/${payment.id}/refund`, { method: "POST", body: JSON.stringify({ reason: reason.trim() }) });
+      setNotice(payment.paymentMethod === "cash-at-hospital" ? "Cash refund is pending an authorized completion confirmation." : "Refund request submitted to the payment provider.");
+      await loadAdminPayments();
+    } catch (requestError) { setError(requestError.message); }
+  };
+
+  const confirmCashRefund = async (paymentId) => {
+    const reason = window.prompt("Confirm the cash refund reason:");
+    if (!reason?.trim()) return;
+    setError("");
+    try {
+      await api(`/payments/${paymentId}/refund/confirm`, { method: "PATCH", body: JSON.stringify({ reason: reason.trim() }) });
+      setNotice("Cash refund completion recorded.");
+      await loadAdminPayments();
+    } catch (requestError) { setError(requestError.message); }
+  };
+
   const exportAdminAppointments = async () => {
     const params = new URLSearchParams();
     Object.entries(appointmentFilters).forEach(([key, value]) => { if (value) params.set(key, value); });
@@ -309,6 +384,14 @@ export default function StaffDashboard() {
   };
 
   useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    if (loading || location.pathname !== "/admin" || !location.hash) return undefined;
+    const targetId = location.hash.slice(1);
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [loading, location.hash, location.pathname]);
   useEffect(() => {
     if (!isAdmin) return undefined;
     let active = true;
@@ -559,15 +642,81 @@ export default function StaffDashboard() {
     <div className="staff-page">
       <div className="page-intro"><span className="eyebrow">{isAdmin ? "HOSPITAL OPERATIONS" : "CLINICIAN PORTAL"}</span><h1>{isAdmin ? "Admin dashboard" : `Welcome, ${doctor?.name || user?.name}`}</h1><p>{isAdmin ? "A clear view of appointments, care teams, and patient demand." : "Review your schedule and manage your appointment availability."}</p></div>
       {isAdmin && <nav className="dashboard-shortcuts" aria-label="Admin dashboard sections">
-        {adminSectionLinks.map(([id, label]) => <a key={id} href={`#${id}`}>{label}<span aria-hidden="true">↓</span></a>)}
+        {adminSectionLinks.filter(([id]) => canManageMedicalRecords || id !== "admin-medical-records").map(([id, label]) => <a key={id} href={`#${id}`}>{label}<span aria-hidden="true">↓</span></a>)}
       </nav>}
       {error && <div className="inline-error error-banner" role="alert">{error}</div>}
       {notice && <div className="success-banner" role="status"><span>✓</span>{notice}<button onClick={() => setNotice("")} aria-label="Dismiss">×</button></div>}
       {isAdmin ? (
         <>
           <div className="staff-metrics" id="admin-overview">
-            {[["Patients", analytics?.metrics.totalPatients, "▧"], ["Active doctors", analytics?.metrics.totalDoctors, "✚"], ["Total appointments", analytics?.metrics.totalAppointments, "▣"], ["Pending appointments", analytics?.metrics.pendingAppointments, "◷"], ["Doctor reviews", analytics?.metrics.pendingDoctorApprovals, "✓"], ["Revenue (INR)", `₹${analytics?.metrics.revenue?.toLocaleString("en-IN") ?? "—"}`, "₹"]].map(([label, value, icon]) => <div className="metric-card" key={label}><span>{icon}</span><small>{label}</small><strong>{value ?? "—"}</strong></div>)}
+            {[
+              ["Patients", analytics?.metrics.totalPatients, "▧"],
+              ["Active doctors", analytics?.metrics.totalDoctors, "✚"],
+              ["Active hospitals", analytics?.metrics.totalHospitals, "⌂"],
+              ["Total appointments", analytics?.metrics.totalAppointments, "▣"],
+              ["Today's bookings (UTC)", analytics?.metrics.todayAppointments, "◷"],
+              ["Pending appointments", analytics?.metrics.pendingAppointments, "◷"],
+              ["Confirmed appointments", analytics?.metrics.confirmedAppointments, "✓"],
+              ["Completed appointments", analytics?.metrics.completedAppointments, "✓"],
+              ["Cancelled appointments", analytics?.metrics.cancelledAppointments, "×"],
+              ["Pending doctor approvals", analytics?.metrics.pendingDoctorApprovals, "✓"],
+              ["Active emergency requests", analytics?.metrics.activeEmergencyRequests, "!"],
+              ["Ambulance requests", analytics?.metrics.ambulanceRequests, "+"],
+              ["Revenue received (INR)", `₹${analytics?.metrics.revenue?.toLocaleString("en-IN") ?? "—"}`, "₹"],
+            ].map(([label, value, icon]) => <div className="metric-card" key={label}><span>{icon}</span><small>{label}</small><strong>{value ?? "—"}</strong></div>)}
           </div>
+          <section className="staff-card payment-management-card" id="admin-payments">
+            <div className="staff-section-heading">
+              <div><h2>Payments, cash collection & refunds</h2><p>Online payment states are provider-verified. Cash is marked paid only by authorized reception or admin staff.</p></div>
+              <div className="payment-management-tools">
+                <label>Status filter<select value={paymentFilter} onChange={(event) => { setPaymentFilter(event.target.value); loadAdminPayments(event.target.value); }}><option value="">All statuses</option><option value="pending">Pending</option><option value="processing">Processing</option><option value="paid">Paid</option><option value="failed">Failed</option><option value="refund-pending">Refund pending</option><option value="refunded">Refunded</option><option value="cancelled">Cancelled</option></select></label>
+                <button type="button" className="subtle-button" onClick={() => loadAdminPayments()}>Refresh</button>
+              </div>
+            </div>
+            <div className="staff-metrics payment-admin-metrics">
+              <div className="metric-card"><small>Online payments received</small><strong>₹{paymentSummary?.paidOnline?.toLocaleString("en-IN") ?? "—"}</strong></div>
+              <div className="metric-card"><small>Cash collected</small><strong>₹{paymentSummary?.cashCollected?.toLocaleString("en-IN") ?? "—"}</strong></div>
+              <div className="metric-card"><small>Pending cash payments</small><strong>{paymentSummary?.pendingCash ?? "—"}</strong></div>
+              <div className="metric-card"><small>Failed / refund pending</small><strong>{paymentSummary ? `${paymentSummary.failed} / ${paymentSummary.refundPending}` : "—"}</strong></div>
+            </div>
+            {adminPayments.length ? <div className="payment-management-list">
+              {adminPayments.map((payment) => <div className="staff-row payment-management-row" key={payment.id}>
+                <span><strong>{payment.patient.name} · ₹{payment.amount.toLocaleString("en-IN")}</strong><small>{payment.paymentMethod === "cash-at-hospital" ? "Cash at Hospital" : "Razorpay"} · {payment.appointment?.doctor || "Appointment"} · {payment.appointment?.date ? `${formatDate(payment.appointment.date)} ${payment.appointment.slot || ""}` : "Appointment details unavailable"}</small></span>
+                <span className={`status-pill status-${payment.status}`}>{payment.status.replaceAll("-", " ")}</span>
+                <div className="payment-management-actions">
+                  {payment.paymentMethod === "cash-at-hospital" && payment.status === "pending" && <button type="button" className="button button-outline button-small" onClick={() => collectCashPayment(payment.id)}>Confirm cash received</button>}
+                  {payment.status === "paid" && canManageRefunds && <button type="button" className="subtle-button" onClick={() => requestPaymentRefund(payment)}>Request refund</button>}
+                  {payment.paymentMethod === "cash-at-hospital" && payment.status === "refund-pending" && canManageRefunds && <button type="button" className="button button-outline button-small" onClick={() => confirmCashRefund(payment.id)}>Confirm cash refund</button>}
+                </div>
+                {payment.receiptNumber && <small className="payment-receipt-number">Receipt {payment.receiptNumber}</small>}
+              </div>)}
+            </div> : <p className="muted-copy">{paymentFilter ? "No payments match this status." : "No payment records yet."}</p>}
+            <p className="payment-admin-note">Showing the latest {adminPayments.length} payment records. Provider transaction identifiers are not displayed.</p>
+          </section>
+          <Suspense fallback={<div className="loading-line">Loading emergency operations…</div>}>
+            <AdminEmergencyPanel />
+          </Suspense>
+          {canManageMedicalRecords && <section className="staff-card medical-record-admin-card" id="admin-medical-records">
+            <div className="staff-section-heading">
+              <div><h2>Medical-record storage & access audit</h2><p>Monitor storage and access events without exposing clinical record contents.</p></div>
+              <button type="button" className="subtle-button" onClick={() => refresh()}>Refresh</button>
+            </div>
+            {medicalRecordError && <p className="inline-error" role="alert">{medicalRecordError}</p>}
+            <div className="staff-metrics medical-record-admin-metrics">
+              <div className="metric-card"><small>Medical records</small><strong>{medicalRecordOverview?.storage.totalRecords ?? "—"}</strong></div>
+              <div className="metric-card"><small>Private files</small><strong>{medicalRecordOverview?.storage.privateFiles ?? "—"}</strong></div>
+              <div className="metric-card"><small>Storage used</small><strong>{medicalRecordOverview ? formatBytes(medicalRecordOverview.storage.storedBytes) : "—"}</strong></div>
+              <div className="metric-card"><small>Upload errors · 7 days</small><strong>{medicalRecordOverview?.uploadFailuresLast7Days ?? "—"}</strong></div>
+            </div>
+            <div className="medical-record-retention-note"><strong>Retention policy: manual</strong><span>{medicalRecordOverview?.retentionPolicy.description || "No automatic file deletion is configured. Patients can delete files they uploaded."}</span></div>
+            <h3>Recent access events</h3>
+            {medicalRecordOverview?.accessLogs?.length ? <div className="medical-record-audit-list">
+              {medicalRecordOverview.accessLogs.map((entry) => <div className="staff-row medical-record-audit-row" key={entry.id}>
+                <span><strong>{entry.actorName} · {entry.action.replaceAll("-", " ")}</strong><small>{entry.actorRole} · {new Date(entry.createdAt).toLocaleString()}{entry.resultCount != null ? ` · ${entry.resultCount} records` : ""}{entry.reasonCode ? ` · ${entry.reasonCode.replaceAll("_", " ")}` : ""}</small></span>
+                <small>{entry.patientId ? `Patient ${entry.patientId}` : "System event"}</small>
+              </div>)}
+            </div> : <p className="muted-copy">{medicalRecordOverview ? "No access events have been recorded yet." : "Loading storage and audit information…"}</p>}
+          </section>}
           <section className="staff-card bed-availability-card" id="admin-beds">
             <div className="staff-section-heading">
               <div><h2>Smart bed availability</h2><p>Hospital staff-maintained counts, refreshed from the database every 30 seconds.</p></div>
@@ -597,8 +746,12 @@ export default function StaffDashboard() {
               </div>
             </>}
           </section>
-          <section className="staff-card demand-card"><div className="staff-section-heading"><div><h2>Appointment demand</h2><p>Daily visits over the last 30 days · forecast {analytics?.demand.forecastNext30Days ?? 0} next month</p></div><span className="eyebrow">30 DAY VIEW</span></div><div className="bar-chart" aria-label="Daily appointment volume chart">{chartBars.map((item) => <div className="bar-column" key={item._id} title={`${item._id}: ${item.appointments} appointments`}><span style={{ height: `${Math.max(7, item.appointments / Math.max(1, ...chartBars.map((bar) => bar.appointments)) * 100)}%` }} /><small>{item._id.slice(8)}</small></div>)}</div><div className="specialty-demand">{(analytics?.demand.specialties || []).map((item) => <span key={item._id}>{item._id}<b>{item.appointments}</b></span>)}</div></section>
-          <section className="staff-card"><div className="staff-section-heading"><div><h2>Recent appointments</h2><p>Latest activity across the hospital.</p></div><span className="appointment-count">{appointments.length} records</span></div>{appointments.slice(0, 6).map((item) => <div className="staff-row" key={item._id}><span className="staff-row-icon">▣</span><span><strong>{item.patient?.user?.name || "Patient"} · {item.doctor?.name || "Doctor"}</strong><small>{item.patient?.phone || item.patient?.user?.phone || "Patient"} · {item.doctor?.speciality || "Care visit"}</small></span><span className="staff-row-date">{formatDate(item.date)} · {item.slot}</span><span className={`status-pill status-${item.status}`}>{item.status}</span>{item.status === "pending" && <><button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "confirmed")}>Accept</button><button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "rejected")}>Reject</button></>}{item.status === "confirmed" && <button className="subtle-button" onClick={() => completeAppointment(item._id)}>Complete</button>}</div>)}{!appointments.length && <p className="muted-copy">No appointments have been booked yet.</p>}</section>
+          <div className="admin-nav-anchor" id="admin-analytics" aria-hidden="true" />
+          <section className="staff-card demand-card"><div className="staff-section-heading"><div><h2>Appointment demand</h2><p>Daily visits over the last 30 days · historical-average forecast {analytics?.demand.forecastNext30Days ?? 0} next month</p></div><span className="eyebrow">30 DAY VIEW</span></div><div className="bar-chart" aria-label="Daily appointment volume chart">{chartBars.map((item) => <div className="bar-column" key={item._id} title={`${item._id}: ${item.appointments} appointments`}><span style={{ height: `${Math.max(7, item.appointments / Math.max(1, ...chartBars.map((bar) => bar.appointments)) * 100)}%` }} /><small>{item._id.slice(8)}</small></div>)}</div><div className="specialty-demand">{(analytics?.demand.specialties || []).map((item) => <span key={item._id}>{item._id}<b>{item.appointments}</b></span>)}</div><div className="management-grid analytics-performance">
+            <div><h3>Hospital activity</h3>{(analytics?.demand.hospitals || []).map((item) => <div className="analytics-row" key={item._id}><span>{item.name}</span><strong>{item.appointments}</strong></div>)}{!analytics?.demand.hospitals?.length && <p className="muted-copy">No hospital appointment activity in this period.</p>}</div>
+            <div><h3>Completed visits by doctor</h3>{(analytics?.demand.doctors || []).map((item) => <div className="analytics-row" key={item._id}><span>{item.name}<small>{item.speciality}</small></span><strong>{item.completedAppointments}</strong></div>)}{!analytics?.demand.doctors?.length && <p className="muted-copy">No completed visits in this period.</p>}</div>
+          </div></section>
+          <section className="staff-card"><div className="staff-section-heading"><div><h2>Recent appointments</h2><p>Latest activity across the hospital.</p></div><span className="appointment-count">{appointments.length} records</span></div>{appointments.slice(0, 6).map((item) => <div className="staff-row" key={item._id}><span className="staff-row-icon">▣</span><span><strong>{item.patient?.user?.name || "Patient"} · {item.doctor?.name || "Doctor"}</strong><small>{item.patient?.phone || item.patient?.user?.phone || "Patient"} · {item.doctor?.speciality || "Care visit"}</small></span><span className="staff-row-date">{formatDate(item.date)} · {item.slot}</span><span className={`status-pill status-${item.status}`}>{item.status}</span>{item.status === "pending" && <><button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "confirmed")}>Accept</button><button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "rejected")}>Reject</button></>}{item.status === "in-consultation" && <button className="subtle-button" onClick={() => completeAppointment(item._id)}>Complete visit</button>}</div>)}{!appointments.length && <p className="muted-copy">No appointments have been booked yet.</p>}</section>
           <section className="staff-card" id="admin-appointments">
             <div className="staff-section-heading"><div><h2>Appointment management</h2><p>Search, filter, progress visits, or export matching records. Exports are audit logged.</p></div><div className="appointment-heading-actions"><span className="appointment-count">{appointmentPage.total} records</span><button type="button" className="button button-outline button-small" onClick={exportAdminAppointments}>Export CSV</button></div></div>
             <form className="manage-form" onSubmit={(event) => { event.preventDefault(); loadAdminAppointments(1); }}>
@@ -606,7 +759,7 @@ export default function StaffDashboard() {
                 <input aria-label="Search appointments" placeholder="Patient, doctor, hospital, or appointment ID" value={appointmentFilters.search} onChange={(event) => setAppointmentFilters({ ...appointmentFilters, search: event.target.value })} />
                 <select aria-label="Filter by appointment status" value={appointmentFilters.status} onChange={(event) => setAppointmentFilters({ ...appointmentFilters, status: event.target.value })}>
                   <option value="">All statuses</option>
-                  {["pending", "confirmed", "checked-in", "in-consultation", "completed", "rejected", "cancelled"].map((status) => <option value={status} key={status}>{status}</option>)}
+                  {["pending", "confirmed", "checked-in", "in-consultation", "completed", "rejected", "cancelled", "no-show"].map((status) => <option value={status} key={status}>{status}</option>)}
                 </select>
                 <input aria-label="Appointments from date" type="date" value={appointmentFilters.from} onChange={(event) => setAppointmentFilters({ ...appointmentFilters, from: event.target.value })} />
                 <input aria-label="Appointments to date" type="date" value={appointmentFilters.to} onChange={(event) => setAppointmentFilters({ ...appointmentFilters, to: event.target.value })} />
@@ -616,7 +769,7 @@ export default function StaffDashboard() {
             {adminAppointments.map((item) => {
               const nextStatuses = {
                 pending: ["confirmed", "rejected", "cancelled"],
-                confirmed: ["checked-in", "cancelled"],
+                confirmed: ["checked-in", "cancelled", "no-show", ...(item.visitType === "online" ? ["in-consultation"] : [])],
                 "checked-in": ["in-consultation"],
                 "in-consultation": ["completed"],
               }[item.status] || [];
@@ -644,7 +797,7 @@ export default function StaffDashboard() {
             <section className="staff-card"><div className="staff-section-heading"><div><h2>Hospital, departments & specialties</h2><p>Keep care locations and service categories up to date.</p></div></div><form className="manage-form" onSubmit={createHospital}><strong>Add a hospital</strong><input placeholder="Hospital name" value={hospitalForm.name} onChange={(event) => setHospitalForm({ ...hospitalForm, name: event.target.value })} required /><div className="manage-form-row"><input placeholder="City" value={hospitalForm.city} onChange={(event) => setHospitalForm({ ...hospitalForm, city: event.target.value })} /><input placeholder="Phone" value={hospitalForm.phone} onChange={(event) => setHospitalForm({ ...hospitalForm, phone: event.target.value })} /></div><div className="manage-form-row"><input type="number" step="any" min="-90" max="90" aria-label="Hospital latitude" placeholder="Latitude" value={hospitalForm.latitude} onChange={(event) => setHospitalForm({ ...hospitalForm, latitude: event.target.value })} /><input type="number" step="any" min="-180" max="180" aria-label="Hospital longitude" placeholder="Longitude" value={hospitalForm.longitude} onChange={(event) => setHospitalForm({ ...hospitalForm, longitude: event.target.value })} /></div><label className="contact-verification-toggle"><input type="checkbox" checked={hospitalForm.hasEmergencyDepartment} onChange={(event) => setHospitalForm({ ...hospitalForm, hasEmergencyDepartment: event.target.checked })} /><span>Has an emergency department</span></label><button className="button button-primary button-small">Add hospital</button></form><form className="manage-form" onSubmit={createDepartment}><strong>Add a hospital department</strong><input placeholder="Department name" value={departmentForm.name} onChange={(event) => setDepartmentForm({ ...departmentForm, name: event.target.value })} required /><select value={departmentForm.hospital} onChange={(event) => setDepartmentForm({ ...departmentForm, hospital: event.target.value })} required><option value="">Select a hospital</option>{hospitals.map((item) => <option value={item._id} key={item._id}>{item.name}</option>)}</select><button className="button button-outline button-small">Add department</button></form><form className="manage-form" onSubmit={createSpecialization}><strong>Add a specialization</strong><input placeholder="Specialization name" value={specializationForm.name} onChange={(event) => setSpecializationForm({ ...specializationForm, name: event.target.value })} minLength="2" maxLength="100" required /><input placeholder="Description (optional)" value={specializationForm.description} onChange={(event) => setSpecializationForm({ ...specializationForm, description: event.target.value })} maxLength="1000" /><button className="button button-outline button-small">Add specialization</button></form><div className="doctor-manage-list">{specializations.map((item) => <div className="staff-row" key={item._id}><span><strong>{item.name}</strong><small>{item.description || "Care specialty"}</small></span><button className="subtle-button" onClick={() => toggleSpecialization(item)}>{item.isActive ? "Deactivate" : "Activate"}</button></div>)}</div></section>
             <section className="staff-card"><div className="staff-section-heading"><div><h2>Doctor directory</h2><p>Manage clinician profiles and sign-in accounts.</p></div><span className="appointment-count">{doctors.length} doctors</span></div><form className="manage-form" onSubmit={createDoctor}><strong>Add a doctor</strong><div className="manage-form-row"><input placeholder="Doctor name" value={doctorForm.name} onChange={(event) => setDoctorForm({ ...doctorForm, name: event.target.value })} required /><input placeholder="Specialty" value={doctorForm.speciality} onChange={(event) => setDoctorForm({ ...doctorForm, speciality: event.target.value })} required /></div><div className="manage-form-row"><input type="number" placeholder="Fee (INR)" value={doctorForm.fees} onChange={(event) => setDoctorForm({ ...doctorForm, fees: event.target.value })} min="0" required /><select value={doctorForm.hospital} onChange={(event) => setDoctorForm({ ...doctorForm, hospital: event.target.value })} required><option value="">Select hospital</option>{hospitals.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></div><select value={doctorForm.department} onChange={(event) => setDoctorForm({ ...doctorForm, department: event.target.value })}><option value="">Select department (optional)</option>{departments.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select><div className="manage-form-row"><input type="email" placeholder="Doctor login email" value={doctorForm.email} onChange={(event) => setDoctorForm({ ...doctorForm, email: event.target.value })} /><input type="password" placeholder="Temporary password (12+ chars)" value={doctorForm.password} onChange={(event) => setDoctorForm({ ...doctorForm, password: event.target.value })} minLength="12" /></div><label>Profile image (optional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setDoctorImageFile(event.currentTarget.files?.[0] || null)} /><small>JPEG, PNG, or WebP · maximum 5 MB</small></label><button className="button button-primary button-small">Add doctor</button></form><div className="doctor-manage-list">{visibleDoctors.map((item) => <div className="staff-row doctor-admin-row" key={item._id}>{item.image ? <img className="doctor-admin-thumbnail" src={item.image} alt="" /> : <span className="doctor-admin-thumbnail-placeholder" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>}<span><strong>{item.name}</strong><small>{item.speciality} · <span className={`status-pill status-${item.approvalStatus || "approved"}`}>{item.approvalStatus || "approved"}</span>{item.licenseNumber && ` · License ${item.licenseNumber}`}</small></span><label className="doctor-admin-upload">{uploadingDoctorImage === item._id ? "Uploading…" : "Upload photo"}<input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Upload profile image for ${item.name}`} disabled={Boolean(uploadingDoctorImage)} onChange={(event) => uploadDoctorProfileImage(item._id, event)} /></label>{item.approvalStatus === "pending" ? <><button className="subtle-button" onClick={() => setDoctorApproval(item._id, "approved")}>Approve</button><button className="subtle-button" onClick={() => setDoctorApproval(item._id, "rejected")}>Reject</button></> : item.approvalStatus === "rejected" ? <button className="subtle-button" onClick={() => setDoctorApproval(item._id, "approved")}>Approve</button> : <button className="subtle-button" onClick={() => toggleDoctor(item)}>{item.isActive ? "Deactivate" : "Activate"}</button>}</div>)}</div></section>
           </div>
-          <section className="staff-card public-contact-settings">
+          <section className="staff-card public-contact-settings" id="admin-settings">
             <div className="staff-section-heading"><div><h2>Public hospital contact</h2><p>Only publish contact information you have verified with the hospital.</p></div></div>
             <label className="manage-form">Hospital
               <select value={contactHospitalId} onChange={(event) => selectContactHospital(event.target.value)}>
@@ -745,7 +898,7 @@ export default function StaffDashboard() {
           <section className="staff-card">
             <div className="staff-section-heading"><div><h2>Your appointments</h2><p>Review visit requests and document completed care securely.</p></div></div>
             {appointments.map((item) => <div className="doctor-appointment-item" key={item._id}>
-              <div className="staff-row"><span className="staff-row-icon">◷</span><span><strong>{item.patient?.user?.name || "Patient"} · {item.slot} · {formatDate(item.date)}</strong><small>{item.patient?.phone || item.patient?.user?.phone || "No phone on file"} · Age {item.patient?.age ?? "—"} · {item.patient?.gender || "—"} · {item.visitType || "In-person"}</small></span><span className={`status-pill status-${item.status}`}>{item.status}</span>{item.status === "pending" && <><button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "confirmed")}>Accept</button><button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "rejected")}>Reject</button></>}{item.status === "confirmed" && <button className="subtle-button" onClick={() => completeAppointment(item._id)}>Complete</button>}{item.status === "completed" && <button className="subtle-button" onClick={() => { setRecordFormFor(recordFormFor === item._id ? "" : item._id); setError(""); }}>Add clinical record</button>}</div>
+              <div className="staff-row"><span className="staff-row-icon">◷</span><span><strong>{item.patient?.user?.name || "Patient"} · {item.slot} · {formatDate(item.date)}</strong><small>{item.patient?.phone || item.patient?.user?.phone || "No phone on file"} · Age {item.patient?.age ?? "—"} · {item.patient?.gender || "—"} · {item.visitType || "In-person"}</small></span><span className={`status-pill status-${item.status}`}>{item.status}</span>{item.status === "pending" && <><button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "confirmed")}>Accept</button><button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "rejected")}>Reject</button></>}{item.status === "confirmed" && <button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, item.visitType === "online" ? "in-consultation" : "checked-in")}>{item.visitType === "online" ? "Start consultation" : "Check in"}</button>}{item.status === "checked-in" && <button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "in-consultation")}>Start consultation</button>}{item.status === "in-consultation" && <button className="subtle-button" onClick={() => completeAppointment(item._id)}>Complete visit</button>}{item.status === "completed" && <button className="subtle-button" onClick={() => { setRecordFormFor(recordFormFor === item._id ? "" : item._id); setError(""); }}>Add clinical record</button>}</div>
               {recordFormFor === item._id && item.status === "completed" && <form className="manage-form medical-record-form" onSubmit={(event) => addMedicalRecord(item._id, event)}>
                 <strong>Save a private record for {item.patient?.user?.name || "this patient"}</strong>
                 <div className="manage-form-row">

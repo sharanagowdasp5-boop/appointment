@@ -4,6 +4,10 @@ import mongoose from "mongoose";
 import { connectDB } from "../config/db.js";
 import { Department, Doctor, DoctorAvailability, Hospital, Specialization, User } from "./models.js";
 
+if (process.env.NODE_ENV === "production") {
+  throw new Error("Development seed data cannot be added when NODE_ENV is production. Use npm run seed:admin to provision an administrator.");
+}
+
 await connectDB();
 
 try {

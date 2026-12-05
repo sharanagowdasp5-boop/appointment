@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Doctor, DoctorAvailability, Hospital } from "../models.js";
+import { Appointment, Doctor, DoctorAvailability, Hospital, Review } from "../models.js";
 import { AppError, asyncHandler, authorize, objectId, requireAuth, requirePatient, validate } from "../middleware.js";
 import { hospitalClock, isPastSlot } from "../time.js";
 import { approximateTravelMinutes, distanceInKilometers } from "../geo.js";
 import { receiveDoctorImage, uploadDoctorImage } from "../doctor-images.js";
+import { publishAvailabilityUpdate } from "../appointment-events.js";
 
 const router = Router();
 const dayStart = (value) => new Date(`${value}T00:00:00.000Z`);
@@ -122,6 +123,100 @@ router.get("/me", requireAuth, authorize("doctor"), asyncHandler(async (request,
   return response.json({ doctor });
 }));
 
+router.get("/me/dashboard", requireAuth, authorize("doctor"), asyncHandler(async (request, response) => {
+  const doctor = await Doctor.findOne({ user: request.user._id }).populate("hospital", "timeZone");
+  if (!doctor) throw new AppError(404, "Doctor profile was not found.");
+  if (doctor.approvalStatus && doctor.approvalStatus !== "approved") {
+    throw new AppError(403, "Your doctor registration must be approved before viewing dashboard analytics.");
+  }
+
+  const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
+  const today = hospitalClock(timeZone).date;
+  const todayStart = dayStart(today);
+  const tomorrowStart = dayStart(shiftDay(today, 1));
+  const historyStart = dayStart(shiftDay(today, -6));
+  const [summary = { statuses: [], totals: [], todayPatients: [], todayAppointments: [], daily: [] }] = await Appointment.aggregate([
+    { $match: { doctor: doctor._id } },
+    {
+      $facet: {
+        statuses: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
+        totals: [{
+          $group: {
+            _id: null,
+            totalAppointments: { $sum: 1 },
+            paidAppointmentCount: { $sum: { $cond: [{ $eq: ["$paymentStatus", "paid"] }, 1, 0] } },
+            paidAppointmentValue: { $sum: { $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$amount", 0] } },
+          },
+        }],
+        todayPatients: [
+          { $match: { date: { $gte: todayStart, $lt: tomorrowStart }, status: { $in: ["pending", "confirmed", "checked-in", "in-consultation"] } } },
+          { $group: { _id: "$patient" } },
+          { $count: "count" },
+        ],
+        todayAppointments: [
+          { $match: { date: { $gte: todayStart, $lt: tomorrowStart } } },
+          { $count: "count" },
+        ],
+        daily: [
+          { $match: { date: { $gte: historyStart, $lt: tomorrowStart } } },
+          { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$date", timezone: "UTC" } }, appointments: { $sum: 1 } } },
+          { $sort: { _id: 1 } },
+        ],
+      },
+    },
+  ]);
+  const statusCounts = Object.fromEntries(summary.statuses.map(({ _id, count }) => [_id, count]));
+  const totals = summary.totals[0] || {};
+
+  return response.json({
+    metrics: {
+      totalAppointments: totals.totalAppointments || 0,
+      todayAppointments: summary.todayAppointments[0]?.count || 0,
+      todayPatients: summary.todayPatients[0]?.count || 0,
+      pendingRequests: statusCounts.pending || 0,
+      confirmedAppointments: statusCounts.confirmed || 0,
+      checkedInAppointments: statusCounts["checked-in"] || 0,
+      inConsultationAppointments: statusCounts["in-consultation"] || 0,
+      completedConsultations: statusCounts.completed || 0,
+      cancelledAppointments: statusCounts.cancelled || 0,
+      noShowAppointments: statusCounts["no-show"] || 0,
+      paidAppointmentCount: totals.paidAppointmentCount || 0,
+      paidAppointmentValue: totals.paidAppointmentValue || 0,
+      averageRating: doctor.rating || 0,
+    },
+    daily: summary.daily,
+    timeZone,
+  });
+}));
+
+router.get("/me/reviews", requireAuth, authorize("doctor"), asyncHandler(async (request, response) => {
+  const doctor = await Doctor.findOne({ user: request.user._id }).select("_id approvalStatus");
+  if (!doctor) throw new AppError(404, "Doctor profile was not found.");
+  if (doctor.approvalStatus && doctor.approvalStatus !== "approved") {
+    throw new AppError(403, "Your doctor registration must be approved before viewing reviews.");
+  }
+  const [reviews, total] = await Promise.all([
+    Review.find({ doctor: doctor._id })
+      .select("rating comment createdAt patient appointment")
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .populate({ path: "patient", select: "user", populate: { path: "user", select: "name" } })
+      .populate("appointment", "date"),
+    Review.countDocuments({ doctor: doctor._id }),
+  ]);
+  return response.json({
+    reviews: reviews.map((review) => ({
+      id: review._id,
+      rating: review.rating,
+      comment: review.comment || "",
+      createdAt: review.createdAt,
+      patientName: review.patient?.user?.name || "Patient",
+      appointmentDate: review.appointment?.date || null,
+    })),
+    total,
+  });
+}));
+
 router.post("/me/image", requireAuth, authorize("doctor"), receiveDoctorImage, asyncHandler(async (request, response) => {
   const doctor = await Doctor.findOne({ user: request.user._id });
   if (!doctor) throw new AppError(404, "Doctor profile was not found.");
@@ -166,9 +261,11 @@ router.get("/:id/availability", asyncHandler(async (request, response) => {
   const doctor = await Doctor.findOne({ _id: id.data, ...approvedDoctorFilter }).populate("hospital", "timeZone");
   if (!doctor) throw new AppError(404, "Doctor was not found.");
   const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
-  const days = await DoctorAvailability.find({ doctor: id.data, date: { $gte: start, $lte: end } }).sort({ date: 1 }).select("date slots.startAt slots.isBooked");
+  const days = await DoctorAvailability.find({ doctor: id.data, date: { $gte: start, $lte: end } }).sort({ date: 1 }).select("date isBlocked blockReason slots.startAt slots.isBooked");
   const availability = days.map((day) => ({
     date: day.date,
+    isBlocked: day.isBlocked,
+    blockReason: day.blockReason,
     slots: day.slots.map((slot) => ({ startAt: slot.startAt, isBooked: slot.isBooked || isPastSlot(day.date, slot.startAt, timeZone) })),
   }));
   return response.json({ availability });
@@ -176,8 +273,10 @@ router.get("/:id/availability", asyncHandler(async (request, response) => {
 
 router.post("/:id/availability", requireAuth, authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin"), validate(z.object({
   date: validDay,
-  slots: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(24),
-})), asyncHandler(async (request, response) => {
+  slots: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).max(24).optional(),
+  isBlocked: z.boolean().optional(),
+  blockReason: z.string().trim().max(300).optional(),
+}).strict().refine((value) => value.isBlocked ? !value.slots?.length : Boolean(value.slots?.length), "Provide available times or block the date.")), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid doctor ID is required.");
   const doctor = await Doctor.findById(id.data).populate("hospital", "timeZone");
@@ -185,15 +284,28 @@ router.post("/:id/availability", requireAuth, authorize("doctor", "staff_admin",
   if (request.user.role === "doctor" && doctor.user?.toString() !== request.user._id.toString()) throw new AppError(403, "You can only manage your own availability.");
   const date = dayStart(request.body.date);
   const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
-  if (request.body.slots.some((slot) => isPastSlot(request.body.date, slot, timeZone))) throw new AppError(400, "Availability must contain future time slots.");
-  const uniqueSlots = [...new Set(request.body.slots)].sort();
+  const slots = request.body.slots || [];
+  if (slots.some((slot) => isPastSlot(request.body.date, slot, timeZone))) throw new AppError(400, "Availability must contain future time slots.");
+  const uniqueSlots = [...new Set(slots)].sort();
   const existing = await DoctorAvailability.findOne({ doctor: doctor._id, date });
   if (existing?.slots.some((slot) => slot.isBooked)) throw new AppError(409, "Booked appointments prevent changing this day’s schedule.");
-  const availability = await DoctorAvailability.findOneAndUpdate(
-    { doctor: doctor._id, date },
-    { $set: { slots: uniqueSlots.map((startAt) => ({ startAt, isBooked: false })) } },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
-  );
+  let availability;
+  try {
+    availability = await DoctorAvailability.findOneAndUpdate(
+      { doctor: doctor._id, date, "slots.isBooked": { $ne: true } },
+      { $set: {
+        isBlocked: request.body.isBlocked === true,
+        blockReason: request.body.isBlocked ? request.body.blockReason : undefined,
+        slots: request.body.isBlocked ? [] : uniqueSlots.map((startAt) => ({ startAt, isBooked: false })),
+      } },
+      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    );
+  } catch (error) {
+    if (error?.code === 11000) throw new AppError(409, "This date’s schedule changed. Reload it and try again.");
+    throw error;
+  }
+  if (!availability) throw new AppError(409, "Booked appointments prevent changing this day’s schedule.");
+  publishAvailabilityUpdate(request.app.locals.io, doctor._id, [date]);
   return response.status(200).json({ availability });
 }));
 

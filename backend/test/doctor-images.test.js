@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isSupportedDoctorImage } from "../src/doctor-images.js";
+import { AppError } from "../src/middleware.js";
+import { isSupportedDoctorImage, uploadDoctorImage } from "../src/doctor-images.js";
 
 test("doctor profile uploads accept image signatures matching JPEG, PNG, or WebP MIME types", () => {
   assert.equal(isSupportedDoctorImage({
@@ -26,4 +27,26 @@ test("doctor profile uploads reject mismatched or unsupported file types", () =>
     mimetype: "application/pdf",
     buffer: Buffer.from("%PDF"),
   }), false);
+});
+
+test("doctor image uploads report missing Cloudinary credentials without contacting the provider", async (context) => {
+  const credentials = ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"];
+  const previous = Object.fromEntries(credentials.map((key) => [key, process.env[key]]));
+  context.after(() => {
+    for (const key of credentials) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  });
+  for (const key of credentials) delete process.env[key];
+
+  await assert.rejects(
+    uploadDoctorImage({
+      mimetype: "image/png",
+      buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    }, "507f1f77bcf86cd799439011"),
+    (error) => error instanceof AppError
+      && error.status === 503
+      && error.message.includes("Cloudinary credentials"),
+  );
 });

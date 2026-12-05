@@ -1,13 +1,16 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { Appointment, AuditLog, Department, Doctor, DoctorAvailability, Hospital, NewsletterSubscription, Notification, Patient, Payment, Specialization, User } from "../models.js";
+import { Appointment, AuditLog, Department, Doctor, DoctorAvailability, EmergencyRequest, Hospital, MedicalAccessLog, MedicalRecord, NewsletterSubscription, Notification, Patient, Payment, Specialization, User } from "../models.js";
 import { AppError, asyncHandler, authorize, objectId, requireAuth, validate } from "../middleware.js";
 import { doctorsRouter, hospitalsRouter } from "./doctors.js";
-import { isPastSlot } from "../time.js";
+import { hospitalClock, isPastSlot } from "../time.js";
 import { receiveDoctorImage, uploadDoctorImage } from "../doctor-images.js";
 import { bedInventoryInputSchema, buildBedAvailabilitySnapshot } from "../bed-availability.js";
 import { csvCell } from "../csv.js";
+import { publishAppointmentUpdate } from "../appointment-events.js";
+import { appointmentTransitions, rescheduleHistory, transitionUpdate } from "../appointment-workflow.js";
+import { cancelUnpaidAppointmentPayments, publishPaymentUpdate } from "../payment-events.js";
 
 const parseId = (value) => {
   const parsed = objectId.safeParse(value);
@@ -52,7 +55,7 @@ const patientDetailsSchema = z.object({
   gender: z.enum(["female", "male", "other", "prefer-not-to-say"]).optional(),
   address: patientAddressSchema.optional(),
 });
-const appointmentStatuses = ["pending", "confirmed", "checked-in", "in-consultation", "completed", "rejected", "cancelled"];
+const appointmentStatuses = ["pending", "confirmed", "checked-in", "in-consultation", "completed", "rejected", "cancelled", "no-show"];
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const patientPopulate = { path: "user", select: "name email phone isActive createdAt" };
 const appointmentPopulate = [
@@ -110,21 +113,14 @@ async function buildAdminAppointmentFilter(query) {
   return filter;
 }
 
-async function notifyAppointment(appointment, title, message) {
-  const [patient, doctor] = await Promise.all([
-    Patient.findById(appointment.patient).select("user"),
-    Doctor.findById(appointment.doctor).select("user"),
-  ]);
-  const recipients = [patient?.user, doctor?.user].filter(Boolean);
-  if (recipients.length) {
-    await Notification.insertMany(recipients.map((user) => ({
-      user,
-      type: "appointment",
-      title,
-      message,
-      appointment: appointment._id,
-    })));
-  }
+async function notifyAppointment(appointment, title, message, request, action, previousDate) {
+  await publishAppointmentUpdate(appointment, {
+    io: request.app.locals.io,
+    title,
+    message,
+    action,
+    previousDate,
+  });
 }
 
 async function releaseAppointmentSlot(appointment) {
@@ -147,6 +143,158 @@ specializationRouter.get("/", asyncHandler(async (_request, response) => respons
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, authorize("staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"));
+
+adminRouter.get("/payments", asyncHandler(async (request, response) => {
+  const page = Math.max(Number(request.query.page) || 1, 1);
+  const pageSize = Math.min(Math.max(Number(request.query.pageSize) || 25, 1), 100);
+  const filter = {};
+  if (request.query.status) {
+    if (!["created", "processing", "pending", "paid", "failed", "refund-pending", "refunded", "cancelled"].includes(request.query.status)) {
+      throw new AppError(400, "Choose a valid payment status.");
+    }
+    filter.status = request.query.status;
+  }
+  if (request.query.method) {
+    if (!["razorpay", "cash-at-hospital"].includes(request.query.method)) throw new AppError(400, "Choose a valid payment method.");
+    filter.paymentMethod = request.query.method;
+  }
+  const [records, total, summary] = await Promise.all([
+    Payment.find(filter).sort({ createdAt: -1 }).skip((page - 1) * pageSize).limit(pageSize)
+      .populate({ path: "patient", select: "user", populate: { path: "user", select: "name email" } })
+      .populate({ path: "appointment", select: "date slot status doctor", populate: { path: "doctor", select: "name speciality" } }),
+    Payment.countDocuments(filter),
+    Payment.aggregate([
+      { $group: {
+        _id: null,
+        paidOnline: { $sum: { $cond: [{ $and: [{ $eq: ["$status", "paid"] }, { $eq: ["$paymentMethod", "razorpay"] }] }, "$amount", 0] } },
+        cashCollected: { $sum: { $cond: [{ $and: [{ $eq: ["$status", "paid"] }, { $eq: ["$paymentMethod", "cash-at-hospital"] }] }, "$amount", 0] } },
+        pendingCash: { $sum: { $cond: [{ $and: [{ $eq: ["$status", "pending"] }, { $eq: ["$paymentMethod", "cash-at-hospital"] }] }, 1, 0] } },
+        failed: { $sum: { $cond: [{ $eq: ["$status", "failed"] }, 1, 0] } },
+        refundPending: { $sum: { $cond: [{ $eq: ["$status", "refund-pending"] }, 1, 0] } },
+      } },
+    ]),
+  ]);
+  return response.json({
+    payments: records.map((payment) => ({
+      id: payment._id,
+      amount: payment.amount,
+      currency: payment.currency,
+      paymentMethod: payment.paymentMethod,
+      status: payment.status,
+      createdAt: payment.createdAt,
+      receiptNumber: payment.receiptNumber,
+      patient: { name: payment.patient?.user?.name || "Patient", email: payment.patient?.user?.email || "" },
+      appointment: payment.appointment ? {
+        id: payment.appointment._id,
+        date: payment.appointment.date,
+        slot: payment.appointment.slot,
+        status: payment.appointment.status,
+        doctor: payment.appointment.doctor?.name || "Doctor",
+        speciality: payment.appointment.doctor?.speciality || "",
+      } : null,
+    })),
+    summary: summary[0] || { paidOnline: 0, cashCollected: 0, pendingCash: 0, failed: 0, refundPending: 0 },
+    page,
+    pageSize,
+    total,
+    totalPages: Math.ceil(total / pageSize),
+  });
+}));
+
+adminRouter.patch("/payments/:id/cash-collected", authorize("receptionist", "staff_admin", "admin", "super_admin", "hospital_admin"), asyncHandler(async (request, response) => {
+  const id = parseId(request.params.id);
+  const payment = await Payment.findOne({ _id: id, paymentMethod: "cash-at-hospital", status: "pending" });
+  if (!payment) throw new AppError(404, "A pending Cash at Hospital payment was not found.");
+  const appointment = await Appointment.findById(payment.appointment).select("status");
+  if (!appointment || !["confirmed", "checked-in", "in-consultation", "completed"].includes(appointment.status)) {
+    throw new AppError(409, "Cash can be collected only after the appointment has been confirmed.");
+  }
+  const now = new Date();
+  const receiptNumber = `MB-${now.getTime()}-${payment._id.toString().slice(-6).toUpperCase()}`;
+  const collected = await Payment.findOneAndUpdate(
+    { _id: id, paymentMethod: "cash-at-hospital", status: "pending" },
+    {
+      $set: { status: "paid", collectedBy: request.user._id, collectedAt: now, verifiedAt: now, receiptNumber },
+      $unset: { activePaymentKey: 1 },
+      $push: { statusHistory: { status: "paid", changedBy: request.user._id, reason: "Cash collected at hospital reception." } },
+    },
+    { new: true, runValidators: true },
+  );
+  if (!collected) throw new AppError(409, "This cash payment was already collected or changed.");
+  const updatedAppointment = await Appointment.findByIdAndUpdate(
+    collected.appointment,
+    { $set: { paymentStatus: "paid" } },
+    { new: true },
+  );
+  if (!updatedAppointment) {
+    await Payment.findOneAndUpdate(
+      { _id: id, status: "paid", collectedBy: request.user._id },
+      {
+        $set: { status: "pending", activePaymentKey: collected.appointment.toString() },
+        $unset: { collectedBy: 1, collectedAt: 1, verifiedAt: 1, receiptNumber: 1 },
+        $push: { statusHistory: { status: "pending", changedBy: request.user._id, reason: "Appointment record was not found; collection update rolled back." } },
+      },
+    );
+    throw new AppError(404, "The appointment was not found; cash collection was not recorded.");
+  }
+  await writeAuditLog(request, "payment.cash_collected", "Payment", id, { amount: collected.amount, receiptNumber });
+  const patient = await Patient.findById(collected.patient).select("user");
+  if (patient?.user) {
+    await publishPaymentUpdate({
+      io: request.app.locals.io,
+      userId: patient.user,
+      payment: collected,
+      title: "Cash payment received",
+      message: `Your Cash at Hospital payment of ${collected.currency} ${collected.amount} has been recorded.`,
+    });
+  }
+  return response.json({ payment: { id: collected._id, status: collected.status, receiptNumber: collected.receiptNumber } });
+}));
+
+adminRouter.get("/medical-records/overview", authorize("staff_admin", "admin", "super_admin", "hospital_admin"), asyncHandler(async (_request, response) => {
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const [storageRows, uploadFailuresLast7Days, accessLogs] = await Promise.all([
+    MedicalRecord.aggregate([{
+      $group: {
+        _id: null,
+        totalRecords: { $sum: 1 },
+        privateFiles: { $sum: { $cond: [{ $ifNull: ["$file", false] }, 1, 0] } },
+        storedBytes: { $sum: { $ifNull: ["$file.bytes", 0] } },
+      },
+    }]),
+    MedicalAccessLog.countDocuments({ action: "upload-failed", createdAt: { $gte: since } }),
+    MedicalAccessLog.find()
+      .select("actor actorRole patient record action resultCount reasonCode createdAt")
+      .sort({ createdAt: -1 })
+      .limit(30)
+      .populate("actor", "name role"),
+  ]);
+  const storage = storageRows[0] || { totalRecords: 0, privateFiles: 0, storedBytes: 0 };
+  return response.json({
+    storage: {
+      totalRecords: storage.totalRecords,
+      privateFiles: storage.privateFiles,
+      storedBytes: storage.storedBytes,
+    },
+    uploadFailuresLast7Days,
+    retentionPolicy: {
+      mode: "manual",
+      automaticDeletion: false,
+      description: "Files are not automatically deleted. Patients can delete files they uploaded.",
+    },
+    accessLogs: accessLogs.map((entry) => ({
+      id: entry._id,
+      actorName: entry.actor?.name || "Account",
+      actorRole: entry.actorRole,
+      patientId: entry.patient ? String(entry.patient) : null,
+      recordId: entry.record ? String(entry.record) : null,
+      action: entry.action,
+      resultCount: entry.resultCount,
+      reasonCode: entry.reasonCode,
+      createdAt: entry.createdAt,
+    })),
+  });
+}));
 
 adminRouter.get("/hospitals", asyncHandler(async (_request, response) => response.json({
   hospitals: await Hospital.find().sort({ name: 1 }),
@@ -271,24 +419,69 @@ adminRouter.patch("/departments/:id", validate(z.object({
 
 adminRouter.get("/analytics", asyncHandler(async (_request, response) => {
   const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const tomorrow = new Date(today);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
   const since = new Date(today);
-  since.setDate(today.getDate() - 29);
-  const [totalPatients, totalDoctors, totalAppointments, pendingAppointments, booked, completed, pendingDoctorApprovals, revenue, bySpeciality, daily] = await Promise.all([
+  since.setUTCDate(since.getUTCDate() - 29);
+  const activeEmergencyStatuses = ["requested", "acknowledged", "in-progress"];
+  const [
+    totalPatients,
+    totalDoctors,
+    totalAppointments,
+    totalHospitals,
+    todayAppointments,
+    statusCounts,
+    pendingDoctorApprovals,
+    activeEmergencyRequests,
+    ambulanceRequests,
+    revenue,
+    bySpeciality,
+    daily,
+    hospitalPerformance,
+    doctorPerformance,
+  ] = await Promise.all([
     Patient.countDocuments(),
     Doctor.countDocuments({ isActive: true, $or: [{ approvalStatus: "approved" }, { approvalStatus: { $exists: false } }] }),
     Appointment.countDocuments(),
-    Appointment.countDocuments({ status: "pending" }),
-    Appointment.countDocuments({ status: { $in: ["pending", "confirmed"] } }),
-    Appointment.countDocuments({ status: "completed" }),
+    Hospital.countDocuments({ isActive: true }),
+    Appointment.countDocuments({ date: { $gte: today, $lt: tomorrow } }),
+    Appointment.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
     Doctor.countDocuments({ approvalStatus: "pending" }),
+    EmergencyRequest.countDocuments({ status: { $in: activeEmergencyStatuses } }),
+    EmergencyRequest.countDocuments({ type: "ambulance", status: { $in: activeEmergencyStatuses } }),
     Payment.aggregate([{ $match: { status: "paid" } }, { $group: { _id: null, total: { $sum: "$amount" } } }]),
     Appointment.aggregate([{ $match: { date: { $gte: since }, status: { $nin: ["cancelled", "rejected"] } } }, { $lookup: { from: "doctors", localField: "doctor", foreignField: "_id", as: "doctor" } }, { $unwind: "$doctor" }, { $group: { _id: "$doctor.speciality", appointments: { $sum: 1 } } }, { $sort: { appointments: -1 } }, { $limit: 8 }]),
     Appointment.aggregate([{ $match: { date: { $gte: since }, status: { $nin: ["cancelled", "rejected"] } } }, { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }, appointments: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+    Appointment.aggregate([{ $match: { date: { $gte: since }, status: { $nin: ["cancelled", "rejected"] }, hospital: { $exists: true } } }, { $group: { _id: "$hospital", appointments: { $sum: 1 } } }, { $sort: { appointments: -1 } }, { $limit: 5 }, { $lookup: { from: "hospitals", localField: "_id", foreignField: "_id", as: "hospital" } }, { $unwind: "$hospital" }, { $project: { _id: "$hospital._id", name: "$hospital.name", appointments: 1 } }]),
+    Appointment.aggregate([{ $match: { date: { $gte: since }, status: "completed" } }, { $group: { _id: "$doctor", completedAppointments: { $sum: 1 } } }, { $sort: { completedAppointments: -1 } }, { $limit: 5 }, { $lookup: { from: "doctors", localField: "_id", foreignField: "_id", as: "doctor" } }, { $unwind: "$doctor" }, { $project: { _id: "$doctor._id", name: "$doctor.name", speciality: "$doctor.speciality", completedAppointments: 1 } }]),
   ]);
   const count = daily.reduce((total, item) => total + item.appointments, 0);
+  const appointmentCounts = Object.fromEntries(statusCounts.map(({ _id, count: statusCount }) => [_id, statusCount]));
   return response.json({
-    metrics: { totalPatients, totalDoctors, totalAppointments, pendingAppointments, pendingDoctorApprovals, upcomingAppointments: booked, completedAppointments: completed, revenue: revenue[0]?.total || 0 },
-    demand: { periodDays: 30, daily, specialties: bySpeciality, forecastNext30Days: Math.round(count / 30 * 30) },
+    metrics: {
+      totalPatients,
+      totalDoctors,
+      totalHospitals,
+      totalAppointments,
+      todayAppointments,
+      pendingAppointments: appointmentCounts.pending || 0,
+      confirmedAppointments: appointmentCounts.confirmed || 0,
+      completedAppointments: appointmentCounts.completed || 0,
+      cancelledAppointments: appointmentCounts.cancelled || 0,
+      pendingDoctorApprovals,
+      activeEmergencyRequests,
+      ambulanceRequests,
+      revenue: revenue[0]?.total || 0,
+    },
+    demand: {
+      periodDays: 30,
+      daily,
+      specialties: bySpeciality,
+      hospitals: hospitalPerformance,
+      doctors: doctorPerformance,
+      forecastNext30Days: Math.round(count / 30 * 30),
+    },
   });
 }));
 
@@ -464,29 +657,41 @@ adminRouter.get("/appointments/export.csv", asyncHandler(async (request, respons
 
 adminRouter.patch("/appointments/:id/status", validate(z.object({
   status: z.enum(appointmentStatuses),
+  reason: z.string().trim().min(2).max(500).optional(),
 })), asyncHandler(async (request, response) => {
   const id = parseId(request.params.id);
   const appointment = await Appointment.findById(id);
   if (!appointment) throw new AppError(404, "Appointment was not found.");
-  const transitions = {
-    pending: ["confirmed", "rejected", "cancelled"],
-    confirmed: ["checked-in", "cancelled"],
-    "checked-in": ["in-consultation"],
-    "in-consultation": ["completed"],
-    completed: [],
-    rejected: [],
-    cancelled: [],
-  };
-  if (!transitions[appointment.status]?.includes(request.body.status)) {
+  if (!appointmentTransitions[appointment.status]?.includes(request.body.status)) {
     throw new AppError(409, `An appointment cannot move from ${appointment.status} to ${request.body.status}.`);
   }
+  const doctor = await Doctor.findById(appointment.doctor).populate("hospital", "timeZone");
+  if (!doctor) throw new AppError(404, "The assigned doctor was not found.");
+  if (request.body.status === "checked-in" && appointment.date.toISOString().slice(0, 10) !== hospitalClock(doctor.hospital?.timeZone || "Asia/Kolkata").date) {
+    throw new AppError(400, "Patients can only be checked in on the appointment date.");
+  }
+  if (request.body.status === "in-consultation" && appointment.status === "confirmed" && appointment.visitType !== "online") {
+    throw new AppError(409, "Check the patient in before starting an in-person consultation.");
+  }
+  if (request.body.status === "in-consultation" && !isPastSlot(appointment.date, appointment.slot, doctor.hospital?.timeZone || "Asia/Kolkata")) {
+    throw new AppError(400, "A consultation can only start at or after the appointment time.");
+  }
+  if (request.body.status === "no-show" && !isPastSlot(appointment.date, appointment.slot, doctor.hospital?.timeZone || "Asia/Kolkata")) {
+    throw new AppError(400, "A patient can only be marked as a no-show after the appointment start time.");
+  }
   const previousStatus = appointment.status;
-  appointment.status = request.body.status;
-  if (["rejected", "cancelled"].includes(appointment.status)) appointment.set("activeSlotKey", undefined);
-  await appointment.save();
-  if (["rejected", "cancelled"].includes(appointment.status)) await releaseAppointmentSlot(appointment);
-  await writeAuditLog(request, "appointment.status_updated", "Appointment", id, { from: previousStatus, to: appointment.status });
-  await notifyAppointment(appointment, "Appointment status updated", `Your appointment status is now ${appointment.status}.`);
+  const updated = await Appointment.findOneAndUpdate(
+    { _id: id, status: previousStatus },
+    transitionUpdate(request.body.status, request.user._id, request.body.reason),
+    { new: true, runValidators: true },
+  );
+  if (!updated) throw new AppError(409, "This appointment changed. Refresh and try again.");
+  if (["rejected", "cancelled", "no-show"].includes(updated.status)) {
+    await releaseAppointmentSlot(updated);
+    await cancelUnpaidAppointmentPayments(updated._id, request.user._id, `Appointment ${updated.status}.`);
+  }
+  await writeAuditLog(request, "appointment.status_updated", "Appointment", id, { from: previousStatus, to: updated.status, reason: request.body.reason || "" });
+  await notifyAppointment(updated, "Appointment status updated", `Your appointment status is now ${updated.status}.`, request, updated.status);
   return response.json({ appointment: await Appointment.findById(id).populate(appointmentPopulate) });
 }));
 
@@ -507,25 +712,29 @@ adminRouter.patch("/appointments/:id/reschedule", validate(z.object({
   }
   const doctor = await Doctor.findById(appointment.doctor).populate("hospital", "timeZone");
   if (!doctor || !doctor.isActive) throw new AppError(404, "The assigned doctor is unavailable.");
+  if (isPastSlot(appointment.date, appointment.slot, doctor.hospital?.timeZone || "Asia/Kolkata")) throw new AppError(400, "Past appointments can’t be rescheduled.");
   if (isPastSlot(request.body.date, nextSlot, doctor.hospital?.timeZone || "Asia/Kolkata")) {
     throw new AppError(400, "Choose a future appointment time.");
   }
   const reservation = await DoctorAvailability.findOneAndUpdate(
-    { doctor: appointment.doctor, date: nextDate, slots: { $elemMatch: { startAt: nextSlot, isBooked: false } } },
+    { doctor: appointment.doctor, date: nextDate, isBlocked: { $ne: true }, slots: { $elemMatch: { startAt: nextSlot, isBooked: false } } },
     { $set: { "slots.$.isBooked": true, "slots.$.appointment": appointment._id } },
     { new: true },
   );
   if (!reservation) throw new AppError(409, "That time is no longer available. Choose another opening.");
   const oldDate = appointment.date;
   const oldSlot = appointment.slot;
-  try {
-    appointment.date = nextDate;
-    appointment.slot = nextSlot;
-    appointment.set("activeSlotKey", `${appointment.doctor.toString()}:${request.body.date}:${nextSlot}`);
-    await appointment.save();
-  } catch (error) {
+  const updated = await Appointment.findOneAndUpdate(
+    { _id: appointment._id, status: appointment.status, date: oldDate, slot: oldSlot },
+    {
+      $set: { date: nextDate, slot: nextSlot, activeSlotKey: `${appointment.doctor.toString()}:${request.body.date}:${nextSlot}` },
+      $push: { statusHistory: rescheduleHistory(appointment.status, request.user._id, oldDate, oldSlot, nextDate, nextSlot) },
+    },
+    { new: true, runValidators: true },
+  );
+  if (!updated) {
     await releaseAppointmentSlot({ doctor: appointment.doctor, date: nextDate, slot: nextSlot, _id: appointment._id });
-    throw error;
+    throw new AppError(409, "This appointment changed. Refresh and try again.");
   }
   await releaseAppointmentSlot({ doctor: appointment.doctor, date: oldDate, slot: oldSlot, _id: appointment._id });
   await writeAuditLog(request, "appointment.rescheduled", "Appointment", id, {
@@ -534,7 +743,7 @@ adminRouter.patch("/appointments/:id/reschedule", validate(z.object({
     toDate: request.body.date,
     toSlot: nextSlot,
   });
-  await notifyAppointment(appointment, "Appointment rescheduled", `Your appointment is now set for ${request.body.date} at ${nextSlot}.`);
+  await notifyAppointment(updated, "Appointment rescheduled", `Your appointment is now set for ${request.body.date} at ${nextSlot}.`, request, "rescheduled", oldDate);
   return response.json({ appointment: await Appointment.findById(id).populate(appointmentPopulate) });
 }));
 

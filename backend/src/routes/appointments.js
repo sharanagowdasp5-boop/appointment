@@ -1,8 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Appointment, Doctor, DoctorAvailability, Notification, Patient } from "../models.js";
+import { Appointment, Doctor, DoctorAvailability, MedicalAccessLog, Notification, Patient, Payment, User } from "../models.js";
 import { AppError, asyncHandler, authorize, objectId, requireAuth, requirePatient, validate } from "../middleware.js";
-import { isPastSlot } from "../time.js";
+import { hospitalClock, isPastSlot } from "../time.js";
+import { publishAppointmentUpdate } from "../appointment-events.js";
+import { cancelUnpaidAppointmentPayments } from "../payment-events.js";
+import { appointmentTransitions, rescheduleHistory, transitionUpdate } from "../appointment-workflow.js";
 
 const router = Router();
 const atMidnightUtc = (value) => new Date(`${value}T00:00:00.000Z`);
@@ -15,24 +18,69 @@ const bookingSchema = z.object({
   date: daySchema,
   slot: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   visitType: z.enum(["in-person", "online"]).optional(),
+  reasonForVisit: z.string().trim().max(1000).optional(),
+  paymentMethod: z.enum(["razorpay", "cash-at-hospital"]),
+  patientDetails: z.object({
+    fullName: z.string().trim().min(2).max(80),
+    phone: z.string().trim().min(7).max(30),
+    email: z.string().email().max(254).transform((value) => value.toLowerCase().trim()),
+    age: z.number().int().min(1).max(120),
+    addressType: z.enum(["home", "work", "other"]),
+    address: z.object({
+      houseNumber: z.string().trim().min(1).max(80),
+      street: z.string().trim().min(2).max(120),
+      locality: z.string().trim().min(2).max(100),
+      city: z.string().trim().min(2).max(80),
+      state: z.string().trim().min(2).max(80),
+      postalCode: z.string().trim().min(3).max(20),
+      country: z.string().trim().min(2).max(80),
+      landmark: z.string().trim().max(120).optional(),
+    }).strict(),
+    location: z.object({
+      latitude: z.number().min(-90).max(90),
+      longitude: z.number().min(-180).max(180),
+    }).strict().optional(),
+    locationConsent: z.boolean(),
+  }).strict().refine(
+    (value) => !value.location || value.locationConsent,
+    "Location can only be shared when you give consent.",
+  ),
 });
+const cancellationSchema = z.object({
+  reason: z.string().trim().min(2).max(500).optional(),
+}).strict().optional().transform((value) => value || {});
+const statusSchema = z.object({
+  status: z.enum(["confirmed", "rejected", "checked-in", "in-consultation", "completed", "cancelled", "no-show"]),
+  reason: z.string().trim().min(2).max(500).optional(),
+}).strict();
+const listQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(100),
+  status: z.enum(["pending", "confirmed", "checked-in", "in-consultation", "rejected", "completed", "cancelled", "no-show"]).optional(),
+  from: daySchema.optional(),
+  to: daySchema.optional(),
+  search: z.string().trim().max(100).optional(),
+  patientId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
+}).strict().refine((value) => !value.from || !value.to || value.from <= value.to, "The end date must be on or after the start date.");
+const followUpSchema = z.object({
+  date: daySchema,
+  slot: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  reasonForVisit: z.string().trim().max(1000).optional(),
+}).strict();
 const populateAppointment = [
-  { path: "doctor", select: "name speciality image fees hospital", populate: { path: "hospital", select: "name timeZone" } },
+  { path: "doctor", select: "name speciality image fees hospital department", populate: [{ path: "hospital", select: "name timeZone" }, { path: "department", select: "name" }] },
   { path: "patient", select: "user phone age gender", populate: { path: "user", select: "name email phone" } },
   { path: "hospital", select: "name" },
+  { path: "department", select: "name" },
 ];
 
-async function notifyAppointment(appointment, title, message) {
-  try {
-    const [patient, doctor] = await Promise.all([
-      Patient.findById(appointment.patient).select("user"),
-      Doctor.findById(appointment.doctor).select("user"),
-    ]);
-    const recipients = [patient?.user, doctor?.user].filter(Boolean);
-    if (recipients.length) await Notification.insertMany(recipients.map((user) => ({ user, type: "appointment", title, message, appointment: appointment._id })));
-  } catch (error) {
-    console.error("Could not save appointment notification", error);
-  }
+async function doctorProfile(request, populateHospital = false) {
+  let query = Doctor.findOne({ user: request.user._id });
+  if (populateHospital) query = query.populate("hospital", "timeZone");
+  const doctor = await query;
+  if (!doctor) throw new AppError(404, "Doctor profile was not found.");
+  if (doctor.approvalStatus && doctor.approvalStatus !== "approved") throw new AppError(403, "Your doctor registration must be approved before managing appointments.");
+  return doctor;
 }
 
 async function releaseSlot(doctor, date, slot, appointmentId) {
@@ -42,27 +90,112 @@ async function releaseSlot(doctor, date, slot, appointmentId) {
   );
 }
 
+async function findAlternativeSlots(doctorId, timeZone, fromDate, limit = 6) {
+  const start = atMidnightUtc(fromDate);
+  const end = new Date(start.valueOf() + 7 * 86400000);
+  const days = await DoctorAvailability.find({
+    doctor: doctorId,
+    isBlocked: { $ne: true },
+    date: { $gte: start, $lte: end },
+    "slots.isBooked": false,
+  }).sort({ date: 1 }).select("date slots.startAt slots.isBooked").limit(8);
+  return days.flatMap((day) => day.slots
+    .filter((slot) => !slot.isBooked && !isPastSlot(day.date, slot.startAt, timeZone))
+    .map((slot) => ({ date: day.date.toISOString().slice(0, 10), slot: slot.startAt })))
+    .slice(0, limit);
+}
+
 router.use(requireAuth);
 
-router.get("/me", asyncHandler(async (request, response) => {
+router.get("/me", validate(listQuerySchema, "query"), asyncHandler(async (request, response) => {
+  const { page, pageSize, status, from, to, search, patientId } = request.validatedQuery;
   let filter = {};
   if (request.user.role === "patient") {
     if (!request.patient) throw new AppError(403, "A patient profile is required.");
+    if (patientId) throw new AppError(403, "You can only view your own appointments.");
     filter.patient = request.patient._id;
   } else if (request.user.role === "doctor") {
-    const doctor = await Doctor.findOne({ user: request.user._id });
-    if (!doctor) throw new AppError(404, "Doctor profile was not found.");
-    if (doctor.approvalStatus && doctor.approvalStatus !== "approved") throw new AppError(403, "Your doctor registration must be approved before viewing patient appointments.");
+    const doctor = await doctorProfile(request);
     filter.doctor = doctor._id;
   } else if (!["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"].includes(request.user.role)) {
     throw new AppError(403, "You don’t have permission to view appointments.");
   }
-  const appointments = await Appointment.find(filter).sort({ date: -1 }).limit(100).populate(populateAppointment);
-  return response.json({ appointments });
+  if (patientId && request.user.role === "doctor") filter.patient = patientId;
+  if (status) filter.status = status;
+  if (from || to) {
+    filter.date = {
+      ...(from ? { $gte: atMidnightUtc(from) } : {}),
+      ...(to ? { $lt: new Date(atMidnightUtc(to).valueOf() + 86400000) } : {}),
+    };
+  }
+  if (search) {
+    const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const [matchingUsers, matchingPhones] = await Promise.all([
+      User.find({ role: "patient", name: new RegExp(escapedSearch, "i") }).select("_id").limit(100),
+      Patient.find({ phone: new RegExp(escapedSearch, "i") }).select("_id").limit(100),
+    ]);
+    const matchingPatients = matchingUsers.length
+      ? await Patient.find({ user: { $in: matchingUsers.map((item) => item._id) } }).select("_id").limit(100)
+      : [];
+    const clauses = [{ patient: { $in: [...matchingPatients.map((item) => item._id), ...matchingPhones.map((item) => item._id)] } }];
+    const exactId = objectId.safeParse(search);
+    if (exactId.success) clauses.push({ _id: exactId.data });
+    filter.$or = clauses;
+  }
+  let appointmentQuery = Appointment.find(filter).sort({ date: -1, createdAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).populate(populateAppointment);
+  if (request.user.role === "patient") appointmentQuery = appointmentQuery.select("+patientDetails");
+  const [appointments, total] = await Promise.all([
+    appointmentQuery,
+    Appointment.countDocuments(filter),
+  ]);
+  return response.json({ appointments, page, pageSize, total, totalPages: Math.ceil(total / pageSize) });
+}));
+
+router.get("/:id/details", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (request, response) => {
+  const id = objectId.safeParse(request.params.id);
+  if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
+  const filter = { _id: id.data };
+  let doctor = null;
+  if (request.user.role === "doctor") {
+    doctor = await doctorProfile(request);
+    filter.doctor = doctor._id;
+  }
+  const appointment = await Appointment.findOne(filter).select("+patientDetails").populate(populateAppointment);
+  if (!appointment) throw new AppError(404, "Appointment was not found.");
+  let patientQuery = Patient.findById(appointment.patient);
+  if (doctor) patientQuery = patientQuery.select("+medicalHistory");
+  const patient = await patientQuery.populate("user", "name email phone");
+  if (!patient) throw new AppError(404, "Patient profile was not found.");
+  const history = await Appointment.find({
+    patient: patient._id,
+    ...(doctor ? { doctor: doctor._id } : {}),
+    _id: { $ne: appointment._id },
+  }).sort({ date: -1 }).limit(20).select("date slot status reasonForVisit priority amount paymentStatus");
+  if (doctor) {
+    await MedicalAccessLog.create({
+      actor: request.user._id,
+      actorRole: request.user.role,
+      patient: patient._id,
+      action: "viewed",
+    });
+  }
+  return response.json({
+    appointment,
+    patient: {
+      id: patient._id,
+      name: patient.user?.name || "Patient",
+      email: patient.user?.email || "",
+      phone: patient.phone || patient.user?.phone || "",
+      age: patient.age,
+      gender: patient.gender,
+      ...(doctor ? { medicalHistory: patient.medicalHistory || "" } : {}),
+    },
+    history,
+  });
 }));
 
 router.post("/", requirePatient, validate(bookingSchema), asyncHandler(async (request, response) => {
-  const { doctorId, slot, visitType } = request.body;
+  const { doctorId, slot, visitType, paymentMethod, patientDetails } = request.body;
   const date = atMidnightUtc(request.body.date);
   if (date < atMidnightUtc(new Date().toISOString().slice(0, 10))) throw new AppError(400, "Appointments must be booked for today or a future date.");
   const doctor = await Doctor.findOne({
@@ -74,11 +207,14 @@ router.post("/", requirePatient, validate(bookingSchema), asyncHandler(async (re
   if (isPastSlot(request.body.date, slot, doctor.hospital?.timeZone || "Asia/Kolkata")) throw new AppError(400, "Choose an appointment time in the future.");
   const appointmentId = new Appointment()._id;
   const availability = await DoctorAvailability.findOneAndUpdate(
-    { doctor: doctor._id, date, slots: { $elemMatch: { startAt: slot, isBooked: false } } },
+    { doctor: doctor._id, date, isBlocked: { $ne: true }, slots: { $elemMatch: { startAt: slot, isBooked: false } } },
     { $set: { "slots.$.isBooked": true, "slots.$.appointment": appointmentId } },
     { new: true },
   );
-  if (!availability) throw new AppError(409, "That time is no longer available. Please choose another opening.");
+  if (!availability) {
+    const alternatives = await findAlternativeSlots(doctor._id, doctor.hospital?.timeZone || "Asia/Kolkata", request.body.date);
+    throw new AppError(409, "That time is no longer available. Choose one of these openings or check another date.", { alternatives });
+  }
   const activeSlotKey = `${doctor._id.toString()}:${date.toISOString().slice(0, 10)}:${slot}`;
   let appointment;
   try {
@@ -91,117 +227,288 @@ router.post("/", requirePatient, validate(bookingSchema), asyncHandler(async (re
       date,
       slot,
       visitType: visitType || "in-person",
+      reasonForVisit: request.body.reasonForVisit,
+      patientDetails: {
+        fullName: patientDetails.fullName,
+        phone: patientDetails.phone,
+        email: patientDetails.email,
+        age: patientDetails.age,
+        addressType: patientDetails.addressType,
+        address: patientDetails.address,
+        ...(patientDetails.locationConsent && patientDetails.location
+          ? { location: { ...patientDetails.location, sharedAt: new Date() } }
+          : {}),
+      },
+      priority: "normal",
       amount: doctor.fees,
+      paymentMethod,
+      paymentStatus: paymentMethod === "cash-at-hospital" ? "pending" : "unpaid",
       status: "pending",
       activeSlotKey,
+      statusHistory: [{ status: "pending", action: "created", changedBy: request.user._id }],
     });
+    if (paymentMethod === "cash-at-hospital") {
+      await Payment.create({
+        appointment: appointment._id,
+        patient: request.patient._id,
+        paymentMethod,
+        provider: "manual",
+        amount: appointment.amount,
+        currency: "INR",
+        status: "pending",
+        activePaymentKey: appointment._id.toString(),
+        statusHistory: [{ status: "pending", changedBy: request.user._id, reason: "Cash at Hospital selected." }],
+      });
+    }
   } catch (error) {
+    if (appointment) {
+      await Appointment.deleteOne({ _id: appointmentId });
+      await Payment.deleteOne({ appointment: appointmentId, paymentMethod: "cash-at-hospital", status: "pending" });
+    }
     await releaseSlot(doctor._id, date, slot, appointmentId);
     throw error;
   }
-  await notifyAppointment(appointment, "Appointment request received", `Your visit with ${doctor.name} was requested for ${request.body.date} at ${slot}.`);
+  await publishAppointmentUpdate(appointment, {
+    io: request.app.locals.io,
+    title: "Appointment request received",
+    message: `Your visit with ${doctor.name} was requested for ${request.body.date} at ${slot}.`,
+    action: "created",
+  });
   return response.status(201).json({ appointment: await Appointment.findById(appointment._id).populate(populateAppointment) });
 }));
 
-router.patch("/:id/status", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), validate(z.object({
-  status: z.enum(["confirmed", "rejected"]),
-})), asyncHandler(async (request, response) => {
+async function changeAppointmentStatus(request, id, status, reason, doctor) {
+  const allowedFrom = Object.entries(appointmentTransitions)
+    .filter(([, nextStatuses]) => nextStatuses.includes(status))
+    .map(([currentStatus]) => currentStatus);
+  if (!allowedFrom.length) throw new AppError(400, "That appointment status is not a supported transition.");
+
+  const filter = { _id: id, ...(doctor ? { doctor: doctor._id } : {}) };
+  const appointment = await Appointment.findOne(filter);
+  if (!appointment) throw new AppError(404, "Appointment was not found.");
+  if (!allowedFrom.includes(appointment.status)) {
+    throw new AppError(409, `An appointment cannot move from ${appointment.status} to ${status}.`);
+  }
+  const assignedDoctor = doctor || await Doctor.findById(appointment.doctor).populate("hospital", "timeZone");
+  if (status === "checked-in") {
+    const timeZone = assignedDoctor?.hospital?.timeZone || "Asia/Kolkata";
+    if (appointment.date.toISOString().slice(0, 10) !== hospitalClock(timeZone).date) {
+      throw new AppError(400, "Patients can only be checked in on the appointment date.");
+    }
+  }
+  if (status === "in-consultation" && appointment.status === "confirmed" && appointment.visitType !== "online") {
+    throw new AppError(409, "Check the patient in before starting an in-person consultation.");
+  }
+  if (status === "in-consultation" && !isPastSlot(appointment.date, appointment.slot, assignedDoctor?.hospital?.timeZone || "Asia/Kolkata")) {
+    throw new AppError(400, "A consultation can only start at or after the appointment time.");
+  }
+  if (status === "no-show" && !isPastSlot(appointment.date, appointment.slot, assignedDoctor?.hospital?.timeZone || "Asia/Kolkata")) {
+    throw new AppError(400, "A patient can only be marked as a no-show after the appointment start time.");
+  }
+
+  const updated = await Appointment.findOneAndUpdate(
+    { ...filter, status: appointment.status },
+    transitionUpdate(status, request.user._id, reason),
+    { new: true, runValidators: true },
+  );
+  if (!updated) throw new AppError(409, "This appointment changed. Refresh and try again.");
+  if (["rejected", "cancelled", "no-show"].includes(status)) {
+    await releaseSlot(updated.doctor, updated.date, updated.slot, updated._id);
+    await cancelUnpaidAppointmentPayments(updated._id, request.user._id, `Appointment ${status}.`);
+  }
+  const titles = {
+    confirmed: "Appointment confirmed",
+    rejected: "Appointment declined",
+    "checked-in": "Patient checked in",
+    "in-consultation": "Consultation started",
+    completed: "Consultation completed",
+    cancelled: "Appointment cancelled",
+    "no-show": "No-show recorded",
+  };
+  const reasonMessage = reason ? ` Reason: ${reason.slice(0, 350)}` : "";
+  await publishAppointmentUpdate(updated, {
+    io: request.app.locals.io,
+    title: titles[status],
+    message: `Your appointment for ${updated.date.toISOString().slice(0, 10)} at ${updated.slot} is now ${status.replaceAll("-", " ")}.${reasonMessage}`,
+    action: status,
+  });
+  return updated;
+}
+
+router.patch("/:id/status", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), validate(statusSchema), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
-  const filter = { _id: id.data, status: "pending" };
-  if (request.user.role === "doctor") {
-    const doctor = await Doctor.findOne({ user: request.user._id });
-    if (!doctor) throw new AppError(404, "Doctor profile was not found.");
-    if (doctor.approvalStatus && doctor.approvalStatus !== "approved") throw new AppError(403, "Your doctor registration must be approved before managing appointments.");
-    filter.doctor = doctor._id;
+  const doctor = request.user.role === "doctor" ? await doctorProfile(request, true) : null;
+  if (request.user.role === "doctor" && ["rejected", "cancelled"].includes(request.body.status) && !request.body.reason) {
+    throw new AppError(400, `A reason is required when ${request.body.status === "rejected" ? "declining" : "cancelling"} an appointment.`);
   }
-  const update = { $set: { status: request.body.status } };
-  if (request.body.status === "rejected") update.$unset = { activeSlotKey: 1 };
-  const appointment = await Appointment.findOneAndUpdate(filter, update, { new: true, runValidators: true });
-  if (!appointment) throw new AppError(404, "A pending appointment was not found.");
-  if (request.body.status === "rejected") {
-    await releaseSlot(appointment.doctor, appointment.date, appointment.slot, appointment._id);
-  }
-  await notifyAppointment(
-    appointment,
-    request.body.status === "confirmed" ? "Appointment accepted" : "Appointment declined",
-    request.body.status === "confirmed"
-      ? `Your appointment for ${appointment.date.toISOString().slice(0, 10)} at ${appointment.slot} is confirmed.`
-      : `Your appointment request for ${appointment.date.toISOString().slice(0, 10)} could not be accepted. You can choose another time.`,
-  );
+  const appointment = await changeAppointmentStatus(request, id.data, request.body.status, request.body.reason, doctor);
   return response.json({ appointment: await Appointment.findById(appointment._id).populate(populateAppointment) });
 }));
 
-router.patch("/:id/cancel", authorize("patient", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (request, response) => {
+router.patch("/:id/cancel", authorize("patient", "doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), validate(cancellationSchema), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
-  const filter = { _id: id.data, status: { $in: ["pending", "confirmed"] } };
-  if (request.user.role === "patient") filter.patient = request.patient?._id;
-  const appointment = await Appointment.findOne(filter);
-  if (!appointment) throw new AppError(404, "An active appointment was not found.");
-  const doctor = await Doctor.findById(appointment.doctor).populate("hospital", "timeZone");
-  if (isPastSlot(appointment.date, appointment.slot, doctor?.hospital?.timeZone || "Asia/Kolkata")) throw new AppError(400, "Past appointments can’t be cancelled.");
-  appointment.status = "cancelled";
-  appointment.set("activeSlotKey", undefined);
-  await appointment.save();
-  await releaseSlot(appointment.doctor, appointment.date, appointment.slot, appointment._id);
-  await notifyAppointment(appointment, "Appointment cancelled", `Your appointment for ${appointment.date.toISOString().slice(0, 10)} has been cancelled.`);
-  return response.json({ appointment });
+  let filter = {};
+  let doctor = null;
+  if (request.user.role === "patient") {
+    if (!request.patient) throw new AppError(403, "A patient profile is required.");
+    filter.patient = request.patient._id;
+  } else if (request.user.role === "doctor") {
+    doctor = await doctorProfile(request, true);
+    if (!request.body.reason) throw new AppError(400, "A cancellation reason is required.");
+    filter.doctor = doctor._id;
+  }
+  const appointment = await Appointment.findOne({ _id: id.data, ...filter });
+  if (!appointment || !["pending", "confirmed"].includes(appointment.status)) throw new AppError(404, "An active appointment was not found.");
+  const assignedDoctor = doctor || await Doctor.findById(appointment.doctor).populate("hospital", "timeZone");
+  if (isPastSlot(appointment.date, appointment.slot, assignedDoctor?.hospital?.timeZone || "Asia/Kolkata")) throw new AppError(400, "Past appointments can’t be cancelled.");
+  const updated = await Appointment.findOneAndUpdate(
+    { _id: appointment._id, ...filter, status: appointment.status },
+    transitionUpdate("cancelled", request.user._id, request.body.reason),
+    { new: true, runValidators: true },
+  );
+  if (!updated) throw new AppError(409, "This appointment changed. Refresh and try again.");
+  await releaseSlot(updated.doctor, updated.date, updated.slot, updated._id);
+  await cancelUnpaidAppointmentPayments(updated._id, request.user._id, "Appointment cancelled.");
+  const reasonMessage = request.body.reason ? ` Reason: ${request.body.reason.slice(0, 350)}` : "";
+  await publishAppointmentUpdate(updated, {
+    io: request.app.locals.io,
+    title: "Appointment cancelled",
+    message: `Your appointment for ${updated.date.toISOString().slice(0, 10)} has been cancelled.${reasonMessage}`,
+    action: "cancelled",
+  });
+  return response.json({ appointment: await Appointment.findById(updated._id).populate(populateAppointment) });
 }));
 
 router.patch("/:id/complete", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
-  const filter = { _id: id.data, status: "confirmed" };
-  if (request.user.role === "doctor") {
-    const doctor = await Doctor.findOne({ user: request.user._id });
-    if (!doctor) throw new AppError(404, "Doctor profile was not found.");
-    if (doctor.approvalStatus && doctor.approvalStatus !== "approved") throw new AppError(403, "Your doctor registration must be approved before managing appointments.");
-    filter.doctor = doctor._id;
-  }
-  const appointment = await Appointment.findOne(filter);
-  if (!appointment) throw new AppError(404, "An active appointment was not found.");
-  appointment.status = "completed";
-  await appointment.save();
-  await notifyAppointment(appointment, "Appointment completed", "Your visit has been marked complete. You can now leave feedback.");
+  const doctor = request.user.role === "doctor" ? await doctorProfile(request, true) : null;
+  const appointment = await changeAppointmentStatus(request, id.data, "completed", undefined, doctor);
   return response.json({ appointment: await Appointment.findById(appointment._id).populate(populateAppointment) });
 }));
 
-router.patch("/:id/reschedule", authorize("patient"), requirePatient, validate(z.object({
+router.patch("/:id/reschedule", authorize("patient", "doctor"), validate(z.object({
   date: daySchema,
   slot: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
 })), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
-  const filter = { _id: id.data, patient: request.patient._id, status: { $in: ["pending", "confirmed"] } };
+  const filter = { _id: id.data, status: { $in: ["pending", "confirmed"] } };
+  let assignedDoctorProfile = null;
+  if (request.user.role === "patient") {
+    if (!request.patient) throw new AppError(403, "A patient profile is required.");
+    filter.patient = request.patient._id;
+  } else {
+    assignedDoctorProfile = await doctorProfile(request, true);
+    filter.doctor = assignedDoctorProfile._id;
+  }
   const appointment = await Appointment.findOne(filter);
   if (!appointment) throw new AppError(404, "An active appointment was not found.");
   const nextDate = atMidnightUtc(request.body.date);
   const nextSlot = request.body.slot;
-  const doctor = await Doctor.findById(appointment.doctor).populate("hospital", "timeZone");
+  const doctor = assignedDoctorProfile || await Doctor.findById(appointment.doctor).populate("hospital", "timeZone");
   if (!doctor || !doctor.isActive) throw new AppError(404, "Doctor was not found.");
-  if (isPastSlot(request.body.date, nextSlot, doctor.hospital?.timeZone || "Asia/Kolkata")) throw new AppError(400, "Choose a future appointment time.");
+  const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
+  if (isPastSlot(appointment.date, appointment.slot, timeZone)) throw new AppError(400, "Past appointments can’t be rescheduled.");
+  if (isPastSlot(request.body.date, nextSlot, timeZone)) throw new AppError(400, "Choose a future appointment time.");
   if (appointment.date.toISOString() === nextDate.toISOString() && appointment.slot === nextSlot) throw new AppError(400, "Choose a different appointment time.");
   const newReservation = await DoctorAvailability.findOneAndUpdate(
-    { doctor: appointment.doctor, date: nextDate, slots: { $elemMatch: { startAt: nextSlot, isBooked: false } } },
+    { doctor: appointment.doctor, date: nextDate, isBlocked: { $ne: true }, slots: { $elemMatch: { startAt: nextSlot, isBooked: false } } },
     { $set: { "slots.$.isBooked": true, "slots.$.appointment": appointment._id } },
     { new: true },
   );
-  if (!newReservation) throw new AppError(409, "That time is no longer available. Please choose another opening.");
+  if (!newReservation) {
+    const alternatives = await findAlternativeSlots(appointment.doctor, timeZone, request.body.date);
+    throw new AppError(409, "That time is no longer available. Choose one of these openings or check another date.", { alternatives });
+  }
   const oldDate = appointment.date;
   const oldSlot = appointment.slot;
-  try {
-    appointment.date = nextDate;
-    appointment.slot = nextSlot;
-    appointment.set("activeSlotKey", `${appointment.doctor.toString()}:${nextDate.toISOString().slice(0, 10)}:${nextSlot}`);
-    await appointment.save();
-  } catch (error) {
+  const updated = await Appointment.findOneAndUpdate(
+    { _id: appointment._id, ...filter, status: appointment.status, date: oldDate, slot: oldSlot },
+    {
+      $set: {
+        date: nextDate,
+        slot: nextSlot,
+        activeSlotKey: `${appointment.doctor.toString()}:${request.body.date}:${nextSlot}`,
+      },
+      $push: {
+        statusHistory: rescheduleHistory(appointment.status, request.user._id, oldDate, oldSlot, nextDate, nextSlot),
+      },
+    },
+    { new: true, runValidators: true },
+  );
+  if (!updated) {
     await releaseSlot(appointment.doctor, nextDate, nextSlot, appointment._id);
-    throw error;
+    throw new AppError(409, "This appointment changed. Refresh and try again.");
   }
   await releaseSlot(appointment.doctor, oldDate, oldSlot, appointment._id);
-  await notifyAppointment(appointment, "Appointment rescheduled", `Your appointment is now set for ${request.body.date} at ${nextSlot}.`);
-  return response.json({ appointment: await Appointment.findById(appointment._id).populate(populateAppointment) });
+  await publishAppointmentUpdate(updated, {
+    io: request.app.locals.io,
+    title: "Appointment rescheduled",
+    message: `Your appointment is now set for ${request.body.date} at ${nextSlot}.`,
+    action: "rescheduled",
+    previousDate: oldDate,
+  });
+  return response.json({ appointment: await Appointment.findById(updated._id).populate(populateAppointment) });
+}));
+
+router.post("/:id/follow-up", authorize("doctor"), validate(followUpSchema), asyncHandler(async (request, response) => {
+  const id = objectId.safeParse(request.params.id);
+  if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
+  const doctor = await doctorProfile(request, true);
+  const original = await Appointment.findOne({ _id: id.data, doctor: doctor._id, status: "completed" });
+  if (!original) throw new AppError(404, "A completed appointment for your patient was not found.");
+  if (!doctor.isActive) throw new AppError(403, "Your doctor account is inactive.");
+  const date = atMidnightUtc(request.body.date);
+  const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
+  if (isPastSlot(request.body.date, request.body.slot, timeZone)) throw new AppError(400, "Choose a future follow-up time.");
+  const followUpId = new Appointment()._id;
+  const reservation = await DoctorAvailability.findOneAndUpdate(
+    { doctor: doctor._id, date, isBlocked: { $ne: true }, slots: { $elemMatch: { startAt: request.body.slot, isBooked: false } } },
+    { $set: { "slots.$.isBooked": true, "slots.$.appointment": followUpId } },
+    { new: true },
+  );
+  if (!reservation) {
+    const alternatives = await findAlternativeSlots(doctor._id, timeZone, request.body.date);
+    throw new AppError(409, "That follow-up time is no longer available. Choose another opening.", { alternatives });
+  }
+  let followUp;
+  try {
+    followUp = await Appointment.create({
+      _id: followUpId,
+      patient: original.patient,
+      doctor: doctor._id,
+      hospital: doctor.hospital?._id || doctor.hospital,
+      department: doctor.department,
+      date,
+      slot: request.body.slot,
+      visitType: original.visitType,
+      reasonForVisit: request.body.reasonForVisit || "Follow-up visit",
+      priority: "normal",
+      amount: doctor.fees,
+      status: "pending",
+      followUpOf: original._id,
+      activeSlotKey: `${doctor._id.toString()}:${request.body.date}:${request.body.slot}`,
+      statusHistory: [{
+        status: "pending",
+        action: "created",
+        changedBy: request.user._id,
+        reason: "Follow-up requested by the doctor.",
+      }],
+    });
+  } catch (error) {
+    await releaseSlot(doctor._id, date, request.body.slot, followUpId);
+    throw error;
+  }
+  await publishAppointmentUpdate(followUp, {
+    io: request.app.locals.io,
+    title: "Follow-up requested",
+    message: `Your doctor requested a follow-up for ${request.body.date} at ${request.body.slot}.`,
+    action: "created",
+  });
+  return response.status(201).json({ appointment: await Appointment.findById(followUp._id).populate(populateAppointment) });
 }));
 
 export default router;

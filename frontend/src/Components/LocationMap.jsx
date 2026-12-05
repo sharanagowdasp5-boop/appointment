@@ -1,6 +1,14 @@
 import { useEffect, useMemo } from "react";
-import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from "react-leaflet";
+import L from "leaflet";
+import { CircleMarker, MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+
+const selectionIcon = L.divIcon({
+  className: "location-selection-marker",
+  html: "<span></span>",
+  iconSize: [26, 26],
+  iconAnchor: [13, 13],
+});
 
 function MapViewport({ center, zoom, fitBounds, coordinateKey }) {
   const map = useMap();
@@ -15,16 +23,44 @@ function MapViewport({ center, zoom, fitBounds, coordinateKey }) {
   return null;
 }
 
+function MapClickSelector({ enabled, onLocationSelect }) {
+  useMapEvents({
+    click(event) {
+      if (enabled) onLocationSelect({ latitude: event.latlng.lat, longitude: event.latlng.lng });
+    },
+  });
+  return null;
+}
+
+function DraggableSelection({ position, onLocationSelect }) {
+  return <Marker
+    position={[position.latitude, position.longitude]}
+    icon={selectionIcon}
+    draggable
+    eventHandlers={{
+      dragend(event) {
+        const coordinates = event.target.getLatLng();
+        onLocationSelect({ latitude: coordinates.lat, longitude: coordinates.lng });
+      },
+    }}
+  >
+    <Popup>Selected appointment location · drag to adjust</Popup>
+  </Marker>;
+}
+
 export default function LocationMap({
   className,
   center,
   zoom = 12,
   currentLocation,
+  selectedLocation,
+  onLocationSelect,
   markers = [],
   fitBounds = false,
 }) {
   const coordinates = [
     ...(currentLocation ? [[currentLocation.latitude, currentLocation.longitude]] : []),
+    ...(selectedLocation ? [[selectedLocation.latitude, selectedLocation.longitude]] : []),
     ...markers.map((marker) => marker.position),
   ];
   const coordinateKey = coordinates.map(([latitude, longitude]) => `${latitude},${longitude}`).join("|");
@@ -36,6 +72,7 @@ export default function LocationMap({
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+      <MapClickSelector enabled={Boolean(onLocationSelect)} onLocationSelect={onLocationSelect || (() => {})} />
       {currentLocation && <CircleMarker
         center={[currentLocation.latitude, currentLocation.longitude]}
         radius={9}
@@ -43,6 +80,7 @@ export default function LocationMap({
       >
         <Popup>Your current location</Popup>
       </CircleMarker>}
+      {selectedLocation && onLocationSelect && <DraggableSelection position={selectedLocation} onLocationSelect={onLocationSelect} />}
       {markers.map((marker) => <CircleMarker
         key={marker.id}
         center={marker.position}

@@ -40,3 +40,30 @@ export function getBrowserLocation() {
     );
   });
 }
+
+export async function searchOpenStreetMap(query) {
+  const search = query.trim();
+  if (search.length < 3) throw new Error("Enter at least 3 characters to search for a place.");
+  const params = new URLSearchParams({ q: search, format: "jsonv2", limit: "5", addressdetails: "1" });
+  const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
+  if (!response.ok) throw new Error("Address search is temporarily unavailable.");
+  const results = await response.json();
+  return results.map((item) => ({
+    label: item.display_name,
+    latitude: Number(item.lat),
+    longitude: Number(item.lon),
+  })).filter((item) => Number.isFinite(item.latitude) && Number.isFinite(item.longitude));
+}
+
+export async function reverseGeocodeOpenStreetMap(location) {
+  const params = new URLSearchParams({
+    lat: String(location.latitude),
+    lon: String(location.longitude),
+    format: "jsonv2",
+    addressdetails: "1",
+  });
+  const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`);
+  if (!response.ok) throw new Error("The selected map location could not be matched to an address.");
+  const result = await response.json();
+  return result.display_name || "";
+}

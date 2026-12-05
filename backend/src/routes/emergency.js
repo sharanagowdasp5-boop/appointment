@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Ambulance, EmergencyRequest, Hospital } from "../models.js";
-import { AppError, asyncHandler, authorize, requireAuth, validate } from "../middleware.js";
+import { Ambulance, AuditLog, EmergencyRequest, Hospital } from "../models.js";
+import { AppError, asyncHandler, authorize, objectId, requireAuth, validate } from "../middleware.js";
+import { canTransitionEmergencyStatus } from "../emergency-workflow.js";
 
 const router = Router();
 
@@ -57,15 +58,41 @@ router.get("/requests/me", asyncHandler(async (request, response) => {
 }));
 
 router.get("/requests", authorize("staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (_request, response) => {
-  return response.json({ requests: await EmergencyRequest.find().sort({ createdAt: -1 }).limit(100).populate("requester", "name phone") });
+  return response.json({
+    requests: await EmergencyRequest.find()
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .populate("requester", "name phone")
+      .populate("hospital", "name"),
+  });
 }));
 
 router.patch("/requests/:id/status", authorize("staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), validate(z.object({
+  id: objectId,
+}), "params"), validate(z.object({
   status: z.enum(["acknowledged", "in-progress", "closed"]),
 })), asyncHandler(async (request, response) => {
-  const emergencyRequest = await EmergencyRequest.findByIdAndUpdate(request.params.id, { status: request.body.status }, { new: true });
-  if (!emergencyRequest) throw new AppError(404, "Emergency request was not found.");
+  const existingRequest = await EmergencyRequest.findById(request.params.id).select("status");
+  if (!existingRequest) throw new AppError(404, "Emergency request was not found.");
+  if (!canTransitionEmergencyStatus(existingRequest.status, request.body.status)) {
+    throw new AppError(409, `An emergency request cannot move from ${existingRequest.status} to ${request.body.status}.`);
+  }
+  const previousStatus = existingRequest.status;
+  const emergencyRequest = await EmergencyRequest.findOneAndUpdate(
+    { _id: request.params.id, status: previousStatus },
+    { $set: { status: request.body.status } },
+    { new: true },
+  );
+  if (!emergencyRequest) throw new AppError(409, "This emergency request was updated by another staff member. Refresh and try again.");
+  await AuditLog.create({
+    actor: request.user._id,
+    action: "emergency_request.status_updated",
+    resourceType: "EmergencyRequest",
+    resourceId: emergencyRequest._id,
+    metadata: { from: previousStatus, to: emergencyRequest.status },
+  });
   response.app.locals.io?.to(emergencyRequest.requester.toString()).emit("emergency:update", { id: emergencyRequest._id, status: emergencyRequest.status });
+  response.app.locals.io?.to("staff").emit("emergency:update", { id: emergencyRequest._id, status: emergencyRequest.status });
   return response.json({ emergencyRequest });
 }));
 

@@ -116,7 +116,10 @@ export default function Login() {
       localStorage.setItem("medibook-token", token);
       localStorage.setItem("medibook-user", JSON.stringify(user));
       setUser(user);
-      navigate(isAdminLogin ? "/admin" : location.state?.from || (ADMIN_ROLES.includes(user.role) ? "/admin" : user.role === "patient" ? "/my-appointment" : "/dashboard"), { replace: true });
+      navigate(
+        isAdminLogin ? "/admin" : location.state?.from || (ADMIN_ROLES.includes(user.role) ? "/admin" : user.role === "patient" ? "/patient" : "/dashboard"),
+        { replace: true, state: location.state?.fromState },
+      );
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -126,7 +129,7 @@ export default function Login() {
 
   return (
     <div className="auth-page">
-      <div className="auth-aside"><div className="auth-aside-art"><span>✦</span><div className="auth-art-cross">+</div><i>Care made<br />personal.</i></div><div><span className="eyebrow">WELCOME TO MEDIBOOK</span><h2>Your health,<br />all in one place.</h2><p>Book trusted care and keep your appointments organized with a patient-first experience.</p></div><div className="auth-quote"><span>“</span><p>It’s never been easier to find the care I need.</p><small>— MediBook patient</small></div></div>
+      <div className="auth-aside"><div className="auth-aside-art"><span>✦</span><div className="auth-art-cross">+</div><i>Care made<br />personal.</i></div><div><span className="eyebrow">WELCOME TO MEDIBOOK</span><h2>Your health,<br />all in one place.</h2><p>Book trusted care and keep your appointments organized with a patient-first experience.</p></div><div className="auth-quote"><span aria-hidden="true">✓</span><p>One place for your care journey.</p><small>Appointments · records · care updates</small></div></div>
       <div className="auth-form-side">
         <div className="auth-form-wrap">
           <div className="auth-brand">

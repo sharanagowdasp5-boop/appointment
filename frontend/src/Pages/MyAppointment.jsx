@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
-import { api, formatDate, hospitalDate } from "../lib/api";
 import { useApp } from "../Context/AppContext";
+import { api, formatDate, hospitalDate } from "../lib/api";
 import PatientCareHub from "../Components/PatientCareHub";
 import DoctorImage from "../Components/DoctorImage";
+import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
 
 const activeStatuses = ["pending", "confirmed", "checked-in", "in-consultation"];
 const changeableStatuses = ["pending", "confirmed"];
-const appointmentStatuses = ["pending", "confirmed", "checked-in", "in-consultation", "completed", "cancelled", "rejected"];
+const appointmentStatuses = ["pending", "confirmed", "checked-in", "in-consultation", "completed", "cancelled", "rejected", "no-show"];
 const statusLabels = {
   "checked-in": "Checked in",
   "in-consultation": "In consultation",
+  "no-show": "No-show",
 };
 
 function formatStatus(status) {
@@ -35,6 +38,7 @@ function csvCell(value) {
 }
 
 export default function MyAppointment() {
+  const { user } = useApp();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -50,7 +54,8 @@ export default function MyAppointment() {
   const [appointmentView, setAppointmentView] = useState("all");
   const [appointmentSearch, setAppointmentSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const { user } = useApp();
+  const [printDocument, setPrintDocument] = useState(null);
+  const [onlinePaymentAvailable, setOnlinePaymentAvailable] = useState(false);
   const location = useLocation();
   const upcomingAppointments = appointments.filter((item) => activeStatuses.includes(item.status));
   const historyAppointments = appointments.filter((item) => !activeStatuses.includes(item.status));
@@ -70,19 +75,63 @@ export default function MyAppointment() {
   const refresh = useCallback(async () => {
     try {
       const { appointments: results } = await api("/appointments/me");
-      setAppointments(results || []);
-      setError("");
+      let payments = [];
+      let paymentError = "";
+      try {
+        const paymentResult = await api("/payments/me");
+        payments = paymentResult.payments || [];
+      } catch (requestError) {
+        paymentError = requestError.message;
+      }
+      const paymentsByAppointment = new Map();
+      payments.forEach((payment) => {
+        const appointmentId = payment.appointment?.id?.toString();
+        if (appointmentId && !paymentsByAppointment.has(appointmentId)) paymentsByAppointment.set(appointmentId, payment);
+      });
+      setAppointments((results || []).map((appointment) => ({
+        ...appointment,
+        paymentRecord: paymentsByAppointment.get(appointment._id.toString()) || null,
+      })));
+      setError(paymentError);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
       setLoading(false);
     }
   }, []);
+  useAppointmentUpdates(refresh);
+
+  useEffect(() => {
+    let active = true;
+    api("/payments/options")
+      .then(({ methods }) => { if (active) setOnlinePaymentAvailable(Boolean(methods?.razorpay)); })
+      .catch((requestError) => { if (active) setError(requestError.message); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!printDocument) return undefined;
+    document.body.classList.add("appointment-print-mode");
+    const printTimer = window.setTimeout(() => window.print(), 80);
+    const clearPrintDocument = () => setPrintDocument(null);
+    window.addEventListener("afterprint", clearPrintDocument);
+    return () => {
+      window.clearTimeout(printTimer);
+      window.removeEventListener("afterprint", clearPrintDocument);
+      document.body.classList.remove("appointment-print-mode");
+    };
+  }, [printDocument]);
 
   useEffect(() => {
     refresh();
     if (location.state?.booked) setNotice("Your appointment request was sent. We’ll notify you when the doctor responds.");
   }, [refresh, location.state]);
+
+  useEffect(() => {
+    if (location.hash !== "#nearby-care") return undefined;
+    const frame = window.requestAnimationFrame(() => document.getElementById("nearby-care")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [location.hash]);
 
   const cancel = async (id) => {
     if (!window.confirm("Cancel this appointment?")) return;
@@ -127,6 +176,10 @@ export default function MyAppointment() {
   };
 
   const pay = async (appointment) => {
+    if (!onlinePaymentAvailable) {
+      setError("Online checkout is not configured. Please contact the hospital about payment.");
+      return;
+    }
     setError("");
     try {
       const { order, keyId } = await api("/payments/order", { method: "POST", body: JSON.stringify({ appointmentId: appointment._id }) });
@@ -150,8 +203,43 @@ export default function MyAppointment() {
           }
         },
       });
-      checkout.on("payment.failed", (response) => setError(response.error?.description || "Payment could not be completed."));
+      checkout.on("payment.failed", async (response) => {
+        const orderId = response.error?.metadata?.order_id;
+        const paymentId = response.error?.metadata?.payment_id;
+        if (orderId && paymentId) {
+          try {
+            await api("/payments/failure", {
+              method: "POST",
+              body: JSON.stringify({
+                appointmentId: appointment._id,
+                razorpay_order_id: orderId,
+                razorpay_payment_id: paymentId,
+                reason: response.error?.code || "Payment declined.",
+              }),
+            });
+            await refresh();
+          } catch (requestError) {
+            setError(requestError.message);
+            return;
+          }
+        }
+        setError(response.error?.description || "Payment could not be completed. You can retry or choose Cash at Hospital.");
+      });
       checkout.open();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  const printConfirmation = (appointment) => {
+    setPrintDocument({ kind: "confirmation", appointment });
+  };
+
+  const printReceipt = async (paymentId) => {
+    setError("");
+    try {
+      const { receipt } = await api(`/payments/${encodeURIComponent(paymentId)}/receipt`);
+      setPrintDocument({ kind: "receipt", receipt });
     } catch (requestError) {
       setError(requestError.message);
     }
@@ -222,24 +310,46 @@ export default function MyAppointment() {
             return (
               <article className="appointment-card" key={appointment._id} style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}>
                 <div className="appointment-doctor"><DoctorImage src={doctor.image} name={doctor.name || "Your clinician"} alt="" /><div><strong>{doctor.name || "Your clinician"}</strong><p>{doctor.speciality || "Specialist"} <span>·</span> {doctor.hospital?.name || "MediBook Health"}</p><span className={`status-pill status-${appointment.status}`}>{formatStatus(appointment.status)}</span></div></div>
-                <div className="appointment-details"><span><small>DATE & TIME</small><strong>{formatDate(appointment.date)} · {appointment.slot}</strong></span><span><small>VISIT TYPE</small><strong>{appointment.visitType || "In-person"}</strong></span><span><small>PAYMENT</small><strong>{appointment.paymentStatus === "paid" ? "Paid" : appointment.status === "confirmed" ? `₹${appointment.amount ?? doctor.fees ?? 750} · due` : "Available after confirmation"}</strong></span></div>
-                {(canManage || appointment.status === "completed") && (
-                  <div className="appointment-actions">
-                    {canManage && (
-                      <>
-                        <button className="button button-outline button-small" onClick={() => startReschedule(appointment)}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5" /><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h3" /></svg>Reschedule</button>
-                        <button className="subtle-button" onClick={() => cancel(appointment._id)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>Cancel visit</button>
-                        {appointment.status === "confirmed" && appointment.paymentStatus !== "paid" && <button className="button button-primary button-small" onClick={() => pay(appointment)}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18m-14 5h3" /></svg>Pay now</button>}
-                      </>
-                    )}
-                    {appointment.status === "completed" && !reviewed.includes(appointment._id) && (
-                      <button className="button button-outline button-small" onClick={() => { setFeedbackFor(feedbackFor === appointment._id ? "" : appointment._id); setRating("5"); }}>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" /></svg>Leave feedback
-                      </button>
-                    )}
-                    {appointment.status === "completed" && reviewed.includes(appointment._id) && <span className="review-thanks">✓ Feedback shared</span>}
+                <div className="appointment-details">
+                  <span><small>DATE & TIME</small><strong>{formatDate(appointment.date)} · {appointment.slot}</strong></span>
+                  <span><small>VISIT TYPE</small><strong>{appointment.visitType || "In-person"}</strong></span>
+                  <span><small>PAYMENT</small><strong>{appointment.paymentMethod === "cash-at-hospital" ? `Cash at Hospital · ${appointment.paymentStatus || "pending"}` : appointment.paymentStatus === "paid" ? "Razorpay · Paid" : appointment.status === "confirmed" ? `₹${appointment.amount ?? doctor.fees ?? 750} · ${appointment.paymentStatus || "due"}` : "Payment after confirmation"}</strong></span>
+                </div>
+                <details className="appointment-booking-details">
+                  <summary>Patient and booking details</summary>
+                  <div className="appointment-booking-detail-grid">
+                    <span><small>Patient</small><strong>{appointment.patientDetails?.fullName || user?.name || "Patient"}</strong></span>
+                    <span><small>Phone</small><strong>{appointment.patientDetails?.phone || "Not provided"}</strong></span>
+                    <span><small>Email</small><strong>{appointment.patientDetails?.email || user?.email || "Not provided"}</strong></span>
+                    <span><small>Address</small><strong>{appointment.patientDetails?.address ? [
+                      appointment.patientDetails.address.houseNumber,
+                      appointment.patientDetails.address.street,
+                      appointment.patientDetails.address.locality,
+                      appointment.patientDetails.address.city,
+                      appointment.patientDetails.address.state,
+                      appointment.patientDetails.address.postalCode,
+                      appointment.patientDetails.address.country,
+                    ].filter(Boolean).join(", ") : "No address saved"}</strong></span>
+                    {appointment.reasonForVisit && <span><small>Reason for visit</small><strong>{appointment.reasonForVisit}</strong></span>}
+                    {appointment.patientDetails?.location && <span><small>Shared location</small><strong>{appointment.patientDetails.location.latitude.toFixed(5)}, {appointment.patientDetails.location.longitude.toFixed(5)}</strong></span>}
                   </div>
-                )}
+                </details>
+                <div className="appointment-actions">
+                  {canManage && <>
+                    <button type="button" className="button button-outline button-small" onClick={() => startReschedule(appointment)}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5" /><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h3" /></svg>Reschedule</button>
+                    <button type="button" className="subtle-button" onClick={() => cancel(appointment._id)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>Cancel visit</button>
+                    {appointment.status === "confirmed" && appointment.paymentMethod !== "cash-at-hospital" && appointment.paymentStatus !== "paid" && !["refunded", "refund-pending"].includes(appointment.paymentStatus) && onlinePaymentAvailable && <button type="button" className="button button-primary button-small" onClick={() => pay(appointment)}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18m-14 5h3" /></svg>{appointment.paymentStatus === "failed" ? "Retry payment" : "Pay now"}</button>}
+                    {appointment.status === "confirmed" && appointment.paymentMethod !== "cash-at-hospital" && appointment.paymentStatus !== "paid" && !onlinePaymentAvailable && <span className="payment-unavailable-note">Online checkout unavailable. Contact the hospital.</span>}
+                  </>}
+                  {appointment.status === "completed" && !reviewed.includes(appointment._id) && (
+                    <button type="button" className="button button-outline button-small" onClick={() => { setFeedbackFor(feedbackFor === appointment._id ? "" : appointment._id); setRating("5"); }}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" /></svg>Leave feedback
+                    </button>
+                  )}
+                  {appointment.status === "completed" && reviewed.includes(appointment._id) && <span className="review-thanks">✓ Feedback shared</span>}
+                  <button type="button" className="subtle-button" onClick={() => printConfirmation(appointment)}>Print / Save confirmation</button>
+                  {appointment.paymentRecord?.status === "paid" && <button type="button" className="subtle-button" onClick={() => printReceipt(appointment.paymentRecord.id)}>Print / Save receipt</button>}
+                </div>
                 {rescheduling === appointment._id && (
                   <div className="reschedule-panel">
                     <label>New date<input type="date" min={hospitalDate(0, doctor.hospital?.timeZone)} value={rescheduleDate} onChange={(event) => { setRescheduleDate(event.target.value); setSlots([]); setRescheduleSlot(""); }} /></label>
@@ -261,10 +371,36 @@ export default function MyAppointment() {
           })}
         </div>
       ) : <div className="empty-state"><span className="empty-icon">{appointmentSearch || statusFilter ? "⌕" : appointmentView === "upcoming" ? "♡" : "✓"}</span><strong>{appointmentSearch || statusFilter ? "No visits match these filters" : appointmentView === "upcoming" ? "No upcoming visits" : appointmentView === "history" ? "No visit history yet" : "No appointments yet"}</strong><p>{appointmentSearch || statusFilter ? "Try a different search or clear the status filter." : appointmentView === "upcoming" ? "When you request an appointment, it will appear here with its status and next steps." : appointmentView === "history" ? "Completed, cancelled, and declined appointments will appear here." : "Your booked visits will appear here. Search across all statuses whenever you need to find one."}</p>{appointmentSearch || statusFilter ? <button className="text-link" onClick={() => { setAppointmentSearch(""); setStatusFilter(""); setAppointmentView("all"); }}>Clear filters <span className="arrow-inline" aria-hidden="true">→</span></button> : appointmentView !== "history" && <Link className="button button-primary" to="/doctors">Book an appointment <span className="button-arrow" aria-hidden="true">→</span></Link>}</div>}
-      <section className="care-tools-section">
+      <section className="care-tools-section" id="nearby-care">
         <div className="care-tools-heading"><span className="eyebrow">MORE SUPPORT</span><h2>Explore care near you</h2><p>Find nearby hospitals, see doctor matches, or get emergency guidance.</p></div>
         <PatientCareHub />
       </section>
+      {printDocument && createPortal(<section className="appointment-print-sheet" aria-label="Appointment document">
+        {printDocument.kind === "confirmation" ? <>
+          <div className="appointment-print-brand">MediBook Care</div>
+          <h1>Appointment confirmation</h1>
+          <p>Appointment ID: <strong>{printDocument.appointment._id}</strong></p>
+          <p>Patient: <strong>{printDocument.appointment.patientDetails?.fullName || user?.name || "Patient"}</strong></p>
+          <p>Doctor: <strong>{printDocument.appointment.doctor?.name || "Your clinician"}</strong>{printDocument.appointment.doctor?.speciality ? ` · ${printDocument.appointment.doctor.speciality}` : ""}</p>
+          <p>Hospital: <strong>{printDocument.appointment.hospital?.name || printDocument.appointment.doctor?.hospital?.name || "MediBook Health"}</strong></p>
+          <p>Date & time: <strong>{formatDate(printDocument.appointment.date)} · {printDocument.appointment.slot}</strong></p>
+          <p>Status: <strong>{formatStatus(printDocument.appointment.status)}</strong></p>
+          <p>Payment method: <strong>{printDocument.appointment.paymentMethod === "cash-at-hospital" ? "Cash at Hospital" : "Razorpay"}</strong></p>
+          <p>Payment status: <strong>{printDocument.appointment.paymentStatus || "unpaid"}</strong></p>
+        </> : <>
+          <div className="appointment-print-brand">MediBook Care</div>
+          <h1>Payment receipt</h1>
+          <p>Receipt number: <strong>{printDocument.receipt.number || "—"}</strong></p>
+          <p>Patient: <strong>{user?.name || "Patient"}</strong></p>
+          <p>Doctor: <strong>{printDocument.receipt.appointment?.doctor || "—"}</strong>{printDocument.receipt.appointment?.speciality ? ` · ${printDocument.receipt.appointment.speciality}` : ""}</p>
+          <p>Hospital: <strong>{printDocument.receipt.appointment?.hospital || "—"}</strong></p>
+          <p>Appointment: <strong>{printDocument.receipt.appointment?.date ? `${formatDate(printDocument.receipt.appointment.date)} · ${printDocument.receipt.appointment.slot || ""}` : "—"}</strong></p>
+          <p>Paid on: <strong>{printDocument.receipt.paidAt ? new Date(printDocument.receipt.paidAt).toLocaleString() : "—"}</strong></p>
+          <p>Payment method: <strong>{printDocument.receipt.method === "cash-at-hospital" ? "Cash at Hospital" : "Razorpay"}</strong></p>
+          <div className="appointment-print-total"><span>Total received</span><strong>₹{Number(printDocument.receipt.amount).toLocaleString("en-IN")} {printDocument.receipt.currency}</strong></div>
+        </>}
+        <small>Save this document from the browser print dialog as a PDF.</small>
+      </section>, document.body)}
     </div>
   );
 }

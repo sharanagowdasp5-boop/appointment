@@ -7,6 +7,7 @@ import {
   Department,
   Doctor,
   Hospital,
+  MedicalAccessLog,
   MedicalRecord,
   Notification,
   NewsletterSubscription,
@@ -20,8 +21,8 @@ import { registrationSchema } from "../src/routes/auth.js";
 
 test("all required MediBook collections have Mongoose models", () => {
   assert.deepEqual(
-    [User, Patient, Doctor, Hospital, Department, Specialization, Appointment, Availability, Payment, MedicalRecord, Notification, Review, ChatHistory, NewsletterSubscription].map((item) => item.modelName),
-    ["User", "Patient", "Doctor", "Hospital", "Department", "Specialization", "Appointment", "Availability", "Payment", "MedicalRecord", "Notification", "Review", "ChatHistory", "NewsletterSubscription"],
+    [User, Patient, Doctor, Hospital, Department, Specialization, Appointment, Availability, Payment, MedicalRecord, MedicalAccessLog, Notification, Review, ChatHistory, NewsletterSubscription].map((item) => item.modelName),
+    ["User", "Patient", "Doctor", "Hospital", "Department", "Specialization", "Appointment", "Availability", "Payment", "MedicalRecord", "MedicalAccessLog", "Notification", "Review", "ChatHistory", "NewsletterSubscription"],
   );
 });
 
@@ -61,6 +62,9 @@ test("hospital contact details remain private until explicitly verified", () => 
 test("password hashes and medical-record content are excluded from default queries", () => {
   assert.equal(User.schema.path("passwordHash").options.select, false);
   assert.equal(MedicalRecord.schema.path("content").options.select, false);
+  assert.ok(MedicalRecord.schema.path("sharedWith"));
+  assert.equal(MedicalRecord.schema.path("recordDate").instance, "Date");
+  assert.ok(MedicalAccessLog.schema.path("action").enumValues.includes("upload-failed"));
   assert.ok(User.schema.path("role").enumValues.includes("staff_admin"));
 });
 
@@ -88,6 +92,10 @@ test("appointment requests start pending and support doctor rejection", () => {
   assert.ok(Appointment.schema.path("status").enumValues.includes("rejected"));
   assert.ok(Appointment.schema.path("status").enumValues.includes("checked-in"));
   assert.ok(Appointment.schema.path("status").enumValues.includes("in-consultation"));
+  assert.ok(Appointment.schema.path("status").enumValues.includes("no-show"));
+  assert.equal(Appointment.schema.path("cancellationReason").options.maxlength, 500);
+  assert.ok(Appointment.schema.path("statusHistory"));
+  assert.ok(Appointment.schema.path("followUpOf"));
 });
 
 test("patient demographics and doctor license are represented in private profile fields", () => {

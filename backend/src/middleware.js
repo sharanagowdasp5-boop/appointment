@@ -3,9 +3,10 @@ import { z } from "zod";
 import { Patient, User } from "./models.js";
 
 export class AppError extends Error {
-  constructor(status, message) {
+  constructor(status, message, details) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -81,6 +82,7 @@ export const errorHandler = (error, _request, response, _next) => {
     : sanitizeErrorText(error?.message);
   return response.status(status).json({
     message,
+    ...(error?.details && status < 500 ? { details: error.details } : {}),
     ...(status >= 500 && !isProduction ? {
       error: {
         name: error?.name || "Error",

@@ -20,6 +20,7 @@ import { adminRouter, departmentRouter, specializationRouter } from "./routes/ma
 import { errorHandler, notFound } from "./middleware.js";
 import emergencyRouter from "./routes/emergency.js";
 import familyRouter from "./routes/family.js";
+import patientsRouter from "./routes/patients.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error("Set a JWT_SECRET of at least 32 characters before starting the API.");
@@ -52,6 +53,7 @@ io.use((socket, next) => {
 });
 io.on("connection", (socket) => {
   socket.join(socket.user.sub);
+  socket.join("availability");
   if (["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"].includes(socket.user.role)) socket.join("staff");
 });
 app.disable("x-powered-by");
@@ -92,6 +94,7 @@ app.use("/api/reviews", reviewsRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/emergency", emergencyRouter);
 app.use("/api/family", familyRouter);
+app.use("/api/patients", patientsRouter);
 app.use(notFound);
 app.use(errorHandler);
 
