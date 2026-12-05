@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useApp } from "../Context/AppContext";
 import { api, hospitalDate } from "../lib/api";
+import { formatDoctorExperience } from "../lib/formatDoctorExperience";
 import { approximateTravelMinutes, directionsUrl, distanceInKilometers, getBrowserLocation, reverseGeocodeOpenStreetMap, searchOpenStreetMap } from "../lib/geo";
 import DoctorImage from "../Components/DoctorImage";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
@@ -362,9 +363,9 @@ export default function Appointment() {
           <div className="profile-image"><DoctorImage src={doctor.image} name={doctor.name} alt={`${doctor.name} profile photo`} /><span className="availability-tag"><i /> Verified clinician</span></div>
           <div className="profile-copy">
             <div className="profile-title"><div><span className="eyebrow">{doctor.speciality}</span><h1>{doctor.name}</h1></div><span className="verified-badge">✓ Verified</span></div>
-            <p className="profile-credentials">{doctor.degree || "Board-certified specialist"} <span>·</span> {doctor.experience || "Experienced clinician"}</p>
+            <p className="profile-credentials">{doctor.degree || "Board-certified specialist"} <span>·</span> {formatDoctorExperience(doctor.experience)}</p>
             <p className="profile-about">{doctor.about || "Providing thoughtful, evidence-based care with a focus on your individual needs."}</p>
-            <div className="profile-facts"><span><b>{doctor.rating > 0 ? `★ ${doctor.rating}` : "New clinician"}</b>{doctor.rating > 0 ? " patient rating" : ""}</span><span>◷ {doctor.experience || "Experienced"}</span><span>⌖ {doctor.hospital?.name || "MediBook Health"}</span></div>
+            <div className="profile-facts"><span><b>{doctor.rating > 0 ? `★ ${doctor.rating}` : "New clinician"}</b>{doctor.rating > 0 ? " patient rating" : ""}</span><span>◷ {formatDoctorExperience(doctor.experience)}</span><span>⌖ {doctor.hospital?.name || "MediBook Health"}</span></div>
             <div className="profile-fee"><span>Consultation fee</span><strong>₹{doctor.fees ?? 750}</strong></div>
           </div>
         </section>

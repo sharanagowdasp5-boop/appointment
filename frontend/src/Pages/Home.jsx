@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
+import { m as motion } from "framer-motion";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
+import { formatDoctorExperience } from "../lib/formatDoctorExperience";
 import { commonSpecialties } from "../lib/specialties";
 import DoctorImage from "../Components/DoctorImage";
+import DoctorCardSkeleton from "../Components/DoctorCardSkeleton";
+import heroCareTeam from "../assets/header_img.png";
 
 const specialtyIcons = ["✚", "♡", "✳", "☼", "⌘", "✿"];
 const specialtyTints = ["mint", "rose", "lilac", "yellow", "blue", "peach"];
@@ -45,9 +49,9 @@ export default function Home() {
   return (
     <div className="home-page">
       <section className="hero-panel">
-        <div className="hero-copy">
+        <motion.div className="hero-copy" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, ease: "easeOut" }}>
           <div className="hero-pill"><span /> CARE THAT COMES FIRST</div>
-          <h1>Good health starts<br />with <em>the right care.</em></h1>
+          <h1>Care that moves<br />you <em>forward.</em></h1>
           <p>Find a specialist, compare real profiles, and request an appointment that fits your schedule.</p>
           <form className="hero-search" onSubmit={submitSearch}>
             <span className="search-icon" aria-hidden="true">⌕</span>
@@ -58,17 +62,14 @@ export default function Home() {
             <span className="hero-proof-icon" aria-hidden="true">✓</span>
             <p><strong>Simple, secure booking</strong><small>Choose a clinician and request a time online.</small></p>
           </div>
-        </div>
-        <div className="hero-visual">
+        </motion.div>
+        <motion.div className="hero-visual" initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.7, delay: 0.12, ease: "easeOut" }}>
           <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
-          <div className="hero-doctor">
-            <div className="doctor-illustration">✚</div>
-            <span className="hero-care-symbol" aria-hidden="true">+</span>
-          </div>
+          <img className="hero-team-photo" src={heroCareTeam} alt="MediBook doctors ready to help" />
           <div className="floating-card card-availability"><span className="availability-icon">✓</span><span><strong>Clear doctor profiles</strong><small>Compare specialties and experience</small></span></div>
           <div className="floating-card card-rating"><span className="rating-star">＋</span><span><strong>Choose your visit</strong><small>See times before you request</small></span></div>
           <div className="hero-sparkle sparkle-a">✦</div><div className="hero-sparkle sparkle-b">✧</div>
-        </div>
+        </motion.div>
       </section>
 
       <section className="section-block departments-section">
@@ -78,9 +79,9 @@ export default function Home() {
         </div>
         <div className="department-grid">
           {displayedSpecialities.map((speciality, index) => (
-            <button className="department-card" key={speciality} style={{ animationDelay: `${index * 55}ms` }} onClick={() => navigate(`/doctors/${encodeURIComponent(speciality)}`)}>
+            <motion.button className="department-card" key={speciality} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.3 }} transition={{ duration: 0.3, delay: index * 0.045 }} onClick={() => navigate(`/doctors/${encodeURIComponent(speciality)}`)}>
               <span className={`department-icon ${specialtyTints[index]}`}>{specialtyIcons[index]}</span><strong>{speciality}</strong><span className="department-arrow">↗</span>
-            </button>
+            </motion.button>
           ))}
         </div>
         {specialityError && <p className="specialty-data-note" role="status">Showing common specialties while live options are unavailable. {specialityError}</p>}
@@ -91,13 +92,13 @@ export default function Home() {
           <div><span className="eyebrow">MEET YOUR CARE TEAM</span><h2>Meet our specialists</h2><p>Explore clinician profiles and find the right next step.</p></div>
           <button className="text-link" onClick={() => navigate("/doctors")}>Meet all doctors <span className="arrow-inline" aria-hidden="true">→</span></button>
         </div>
-        {loading ? <div className="loading-line">Finding your care team…</div> : doctors.length ? (
+        {loading ? <DoctorCardSkeleton count={4} /> : doctors.length ? (
           <div className="doctor-grid">
             {doctors.slice(0, 4).map((doctor) => (
-              <button className="doctor-card" key={doctor._id} onClick={() => navigate(`/appointment/${doctor._id}`)}>
+              <motion.button className="doctor-card" key={doctor._id} onClick={() => navigate(`/appointment/${doctor._id}`)} initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.35 }}>
                 <div className="doctor-photo-wrap"><DoctorImage src={doctor.image} name={doctor.name} alt="" /><span className="availability-tag"><i /> Verified</span></div>
-                <div className="doctor-card-content"><div className="doctor-name-row"><strong>{doctor.name}</strong>{doctor.rating > 0 && <span className="doctor-rating">★ {doctor.rating}</span>}</div><p>{doctor.speciality}</p><div className="doctor-card-foot"><span>{doctor.hospital?.name || doctor.experience || "View clinician profile"}</span><span className="card-arrow">Book appointment <span aria-hidden="true">→</span></span></div></div>
-              </button>
+                <div className="doctor-card-content"><div className="doctor-name-row"><strong>{doctor.name}</strong>{doctor.rating > 0 && <span className="doctor-rating">★ {doctor.rating}</span>}</div><p>{doctor.speciality}</p><div className="doctor-experience"><span>Experience</span><strong>{formatDoctorExperience(doctor.experience)}</strong></div><div className="doctor-card-foot"><span>{doctor.hospital?.name || doctor.hospital?.address?.city || "MediBook clinician"}</span><span className="card-arrow">Book appointment <span aria-hidden="true">→</span></span></div></div>
+              </motion.button>
             ))}
           </div>
         ) : error ? <div className="error-state" role="alert"><strong>We couldn’t load your care team.</strong><p>{error}</p><button className="button button-outline" onClick={() => window.location.reload()}>Try again</button></div> : <div className="empty-state compact-empty"><strong>Your care team is getting ready</strong><p>There are no doctors listed yet. Please check back soon.</p></div>}

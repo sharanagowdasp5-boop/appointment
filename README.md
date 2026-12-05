@@ -46,7 +46,7 @@ Administrators can monitor patient-shared emergency request locations on the das
    npm run dev
    ```
 
-   The API listens on `http://localhost:4000`. The seed script creates a local development hospital, departments, sample clinicians, and availability, and refuses to run when `NODE_ENV=production`. Set `DOCTOR_PASSWORD` before seeding if clinician login accounts are needed. Do not use the development seed accounts or sample records in production. The administrator account is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+   The API listens on `http://localhost:4001`. The seed script creates a local development hospital, departments, sample clinicians, and availability, and refuses to run when `NODE_ENV=production`. Set `DOCTOR_PASSWORD` before seeding if clinician login accounts are needed. Do not use the development seed accounts or sample records in production. The administrator account is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
    To create or reset only the configured admin account without adding sample data, run `npm run seed:admin`. It refuses to elevate an existing non-admin account.
    To add 10 clearly labeled development doctors, 10 test patient accounts, and sample appointment availability, run `npm run seed:demo`. This command is idempotent and refuses to run with `NODE_ENV=production`. Demo doctors use the bundled local portraits; demo patients receive random, undisclosed passwords and cannot sign in.
 

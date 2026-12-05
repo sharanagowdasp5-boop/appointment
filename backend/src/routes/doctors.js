@@ -24,14 +24,42 @@ const validDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
 
 router.get("/", asyncHandler(async (request, response) => {
   const filter = { ...approvedDoctorFilter };
+  const availableOnly = request.query.available === "true";
   if (request.query.speciality) filter.speciality = new RegExp(`^${escaped(String(request.query.speciality))}$`, "i");
   if (request.query.q) {
     const term = escaped(String(request.query.q).slice(0, 100));
     filter.$or = [{ name: new RegExp(term, "i") }, { speciality: new RegExp(term, "i") }];
   }
   const limit = Math.min(Math.max(Number(request.query.limit) || 100, 1), 100);
-  const doctors = await Doctor.find(filter).limit(limit).sort({ name: 1 }).populate("hospital", "name address.city").populate("department", "name");
-  return response.json({ doctors });
+  const doctors = await Doctor.find(filter)
+    .limit(limit)
+    .sort({ name: 1 })
+    .populate("hospital", availableOnly ? "name address.city timeZone" : "name address.city")
+    .populate("department", "name");
+  if (!availableOnly || doctors.length === 0) return response.json({ doctors });
+
+  const today = hospitalClock("Asia/Kolkata").date;
+  const schedules = await DoctorAvailability.find({
+    doctor: { $in: doctors.map((doctor) => doctor._id) },
+    date: { $gte: dayStart(shiftDay(today, -1)), $lte: dayStart(shiftDay(today, 8)) },
+    "slots.isBooked": false,
+  }).select("doctor date isBlocked slots.startAt slots.isBooked");
+  const doctorsById = new Map(doctors.map((doctor) => [doctor._id.toString(), doctor]));
+  const availableDoctorIds = new Set();
+  for (const schedule of schedules) {
+    if (schedule.isBlocked) continue;
+    const doctor = doctorsById.get(schedule.doctor.toString());
+    if (!doctor) continue;
+    const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
+    const localToday = hospitalClock(timeZone).date;
+    const scheduleDate = schedule.date.toISOString().slice(0, 10);
+    if (scheduleDate < localToday || scheduleDate > shiftDay(localToday, 6)) continue;
+    if (schedule.slots.some((slot) => !slot.isBooked && !isPastSlot(schedule.date, slot.startAt, timeZone))) {
+      availableDoctorIds.add(doctor._id.toString());
+    }
+  }
+  const availableDoctors = doctors.filter((doctor) => availableDoctorIds.has(doctor._id.toString()));
+  return response.json({ doctors: availableDoctors });
 }));
 
 router.get("/recommendations/nearby", requireAuth, requirePatient, validate(z.object({

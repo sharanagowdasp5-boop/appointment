@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { m as motion } from "framer-motion";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
+import { formatDoctorExperience } from "../lib/formatDoctorExperience";
 import { commonSpecialties } from "../lib/specialties";
 import DoctorImage from "../Components/DoctorImage";
+import DoctorCardSkeleton from "../Components/DoctorCardSkeleton";
 
 const hasFee = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
 
@@ -20,6 +23,7 @@ export default function Doctors() {
   const [maximumFee, setMaximumFee] = useState("");
   const [minimumExperience, setMinimumExperience] = useState("");
   const [minimumRating, setMinimumRating] = useState("");
+  const [availableOnly, setAvailableOnly] = useState(false);
   const [sortBy, setSortBy] = useState("rating");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -38,7 +42,7 @@ export default function Doctors() {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    api("/doctors")
+    api(availableOnly ? "/doctors?available=true" : "/doctors")
       .then(({ doctors: results }) => {
         if (!active) return;
         setDoctors(results || []);
@@ -47,6 +51,11 @@ export default function Doctors() {
       })
       .catch((requestError) => { if (active) setError(requestError.message); })
       .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [availableOnly]);
+
+  useEffect(() => {
+    let active = true;
     api("/specializations")
       .then(({ specializations: results }) => {
         if (!active) return;
@@ -116,20 +125,24 @@ export default function Doctors() {
         <label className="select-wrap"><span className="sr-only">Minimum experience</span><select aria-label="Filter by minimum experience" value={minimumExperience} onChange={(event) => setMinimumExperience(event.target.value)}><option value="">Any experience</option><option value="1">1+ years</option><option value="5">5+ years</option><option value="10">10+ years</option><option value="15">15+ years</option></select><span aria-hidden="true">⌄</span></label>
         <label className="select-wrap"><span className="sr-only">Minimum rating</span><select aria-label="Filter by minimum rating" value={minimumRating} onChange={(event) => setMinimumRating(event.target.value)}><option value="">Any rating</option><option value="3">3+ stars</option><option value="4">4+ stars</option><option value="4.5">4.5+ stars</option></select><span aria-hidden="true">⌄</span></label>
         <label className="select-wrap"><span className="sr-only">Sort doctors</span><select aria-label="Sort doctors" value={sortBy} onChange={(event) => setSortBy(event.target.value)}><option value="rating">Top rated</option><option value="fee-asc">Fee: low to high</option><option value="fee-desc">Fee: high to low</option><option value="name">Name: A to Z</option></select><span aria-hidden="true">⌄</span></label>
-        {(selectedHospital || selectedCity || maximumFee || minimumExperience || minimumRating) && <button type="button" className="text-link filter-clear-button" onClick={() => { setSelectedHospital(""); setSelectedCity(""); setMaximumFee(""); setMinimumExperience(""); setMinimumRating(""); setSearchParams(query ? { q: query } : {}, { replace: true }); }}>Clear extra filters</button>}
+        <label className="directory-availability-filter">
+          <input type="checkbox" checked={availableOnly} onChange={(event) => setAvailableOnly(event.target.checked)} />
+          <span><strong>Availability</strong><small>Open appointments in the next 7 days</small></span>
+        </label>
+        {(selectedHospital || selectedCity || maximumFee || minimumExperience || minimumRating || availableOnly) && <button type="button" className="text-link filter-clear-button" onClick={() => { setSelectedHospital(""); setSelectedCity(""); setMaximumFee(""); setMinimumExperience(""); setMinimumRating(""); setAvailableOnly(false); setSearchParams(query ? { q: query } : {}, { replace: true }); }}>Clear extra filters</button>}
       </div>
       <div className="specialty-filters" role="group" aria-label="Browse doctors by specialty">
         {["All specialties", ...specialities].map((item, index) => <button key={item} type="button" className={`specialty-chip${selected.toLowerCase() === item.toLowerCase() ? " active" : ""}`} style={{ animationDelay: `${index * 45}ms` }} aria-pressed={selected.toLowerCase() === item.toLowerCase()} onClick={() => chooseSpecialty(item)}>{item}</button>)}
       </div>
       {specialityError && !error && <p className="specialty-data-note" role="status">Live specialty options are unavailable. Showing common specialties instead. {specialityError}</p>}
       <div className="directory-meta"><strong>{visibleDoctors.length} specialist{visibleDoctors.length === 1 ? "" : "s"}</strong><span>Verified clinicians · Secure booking</span></div>
-      {loading ? <div className="loading-line">Loading available doctors…</div> : error ? <div className="error-state" role="alert"><strong>We couldn’t load the doctor directory.</strong><p>{error}</p><button className="button button-outline" onClick={() => window.location.reload()}>Try again</button></div> : visibleDoctors.length ? (
+      {loading ? <DoctorCardSkeleton count={6} className="directory-grid" /> : error ? <div className="error-state" role="alert"><strong>We couldn’t load the doctor directory.</strong><p>{error}</p><button className="button button-outline" onClick={() => window.location.reload()}>Try again</button></div> : visibleDoctors.length ? (
         <div className="doctor-grid directory-grid">
           {visibleDoctors.map((doctor) => (
-            <button className="doctor-card" key={doctor._id} onClick={() => navigate(`/appointment/${doctor._id}`)}>
+            <motion.button className="doctor-card" key={doctor._id} onClick={() => navigate(`/appointment/${doctor._id}`)} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.32 }}>
               <div className="doctor-photo-wrap"><DoctorImage src={doctor.image} name={doctor.name} alt="" /><span className="availability-tag"><i /> Verified</span></div>
-              <div className="doctor-card-content"><div className="doctor-name-row"><strong>{doctor.name}</strong>{doctor.rating > 0 && <span className="doctor-rating">★ {doctor.rating}</span>}</div><p>{doctor.speciality}</p><div className="doctor-directory-credentials">{doctor.degree && <span>{doctor.degree}</span>}{doctor.experience && <span>{doctor.experience}</span>}{hasFee(doctor.fees) && <span>₹{doctor.fees}</span>}</div><div className="doctor-card-foot"><span>{doctor.hospital?.name || doctor.hospital?.address?.city || "MediBook clinician"}</span><span className="card-arrow">Book appointment <span aria-hidden="true">→</span></span></div></div>
-            </button>
+              <div className="doctor-card-content"><div className="doctor-name-row"><strong>{doctor.name}</strong>{doctor.rating > 0 && <span className="doctor-rating">★ {doctor.rating}</span>}</div><p>{doctor.speciality}</p><div className="doctor-experience"><span>Experience</span><strong>{formatDoctorExperience(doctor.experience)}</strong></div><div className="doctor-directory-credentials">{doctor.degree && <span>{doctor.degree}</span>}{hasFee(doctor.fees) && <span>₹{doctor.fees}</span>}</div><div className="doctor-card-foot"><span>{doctor.hospital?.name || doctor.hospital?.address?.city || "MediBook clinician"}</span><span className="card-arrow">Book appointment <span aria-hidden="true">→</span></span></div></div>
+            </motion.button>
           ))}
         </div>
       ) : <div className="empty-state"><span className="empty-icon">⌕</span><strong>No doctors found</strong><p>Try a different name or specialty. Our directory is updated regularly.</p><button className="text-link" onClick={() => { setQuery(""); chooseSpecialty("All specialties"); }}>Clear filters <span className="arrow-inline" aria-hidden="true">→</span></button></div>}
