@@ -98,7 +98,7 @@ app.use("/api/patients", patientsRouter);
 app.use(notFound);
 app.use(errorHandler);
 
-const port = Number(process.env.PORT) || 4000;
+const port = Number(process.env.PORT) || 4001;
 
 const startServer = async () => {
   try {
