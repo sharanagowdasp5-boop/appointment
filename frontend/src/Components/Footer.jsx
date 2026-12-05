@@ -169,7 +169,7 @@ export default function Footer({ compact = false }) {
         <nav className="footer-legal-links" aria-label="Legal navigation">
           <Link to="/privacy">Privacy policy</Link><Link to="/terms">Terms</Link><Link to="/cookies">Cookie policy</Link>
         </nav>
-        <button className="footer-top-button" type="button" onClick={scrollToTop} aria-label="Back to top">↑ <span>Top</span></button>
+        <button className="footer-top-button" type="button" onClick={scrollToTop} aria-label="Back to top"><span className="footer-top-arrow" aria-hidden="true">↑</span><span>Top</span></button>
       </div>
     </footer>
   );

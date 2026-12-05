@@ -7,6 +7,8 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "seed": "node src/seed.js",
+    "seed:admin": "node src/seed-admin.js",
+    "seed:demo": "node src/seed-demo-records.js",
     "test": "node --test"
   },
   "engines": {

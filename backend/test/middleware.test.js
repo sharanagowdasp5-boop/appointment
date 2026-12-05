@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { errorHandler } from "../src/middleware.js";
+import { z } from "zod";
+import { errorHandler, validate } from "../src/middleware.js";
 
 function invokeErrorHandler(error, nodeEnv) {
   const previousNodeEnv = process.env.NODE_ENV;
@@ -42,4 +43,21 @@ test("production errors keep internal details out of the response", () => {
   const result = invokeErrorHandler(new Error("Sensitive internal detail"), "production");
   assert.equal(result.statusCode, 500);
   assert.deepEqual(result.body, { message: "An unexpected error occurred. Please try again." });
+});
+
+test("query validation stores parsed values without mutating Express request.query", () => {
+  const request = {};
+  const query = { latitude: "12.5", longitude: "77.6" };
+  Object.defineProperty(request, "query", { get: () => query });
+  let continued = false;
+  validate(z.object({
+    latitude: z.coerce.number(),
+    longitude: z.coerce.number(),
+  }), "query")(request, {}, (error) => {
+    assert.equal(error, undefined);
+    continued = true;
+  });
+  assert.equal(continued, true);
+  assert.deepEqual(request.query, query);
+  assert.deepEqual(request.validatedQuery, { latitude: 12.5, longitude: 77.6 });
 });

@@ -16,7 +16,8 @@ export const asyncHandler = (handler) => (request, response, next) => {
 export const validate = (schema, source = "body") => (request, response, next) => {
   const result = schema.safeParse(request[source]);
   if (!result.success) return next(new AppError(400, result.error.issues.map((issue) => issue.message).join(", ")));
-  request[source] = result.data;
+  if (source === "query") request.validatedQuery = result.data;
+  else request[source] = result.data;
   return next();
 };
 

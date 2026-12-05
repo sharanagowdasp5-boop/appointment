@@ -5,6 +5,7 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { Doctor, Patient, User } from "../models.js";
 import { AppError, asyncHandler, requireAuth, validate } from "../middleware.js";
+import { receiveDoctorImage, uploadDoctorImage } from "../doctor-images.js";
 
 const router = Router();
 const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false });
@@ -47,7 +48,7 @@ function publicUser(user) {
   return { id: user._id, name: user.name, email: user.email, phone: user.phone || "", role: user.role };
 }
 
-router.post("/register", registrationLimit, validate(registrationSchema), asyncHandler(async (request, response) => {
+router.post("/register", registrationLimit, receiveDoctorImage, validate(registrationSchema), asyncHandler(async (request, response) => {
   const { name, email, password, role } = request.body;
   if (await User.exists({ email })) throw new AppError(409, "An account with this email already exists.");
   const passwordHash = await bcrypt.hash(password, 12);
@@ -61,7 +62,7 @@ router.post("/register", registrationLimit, validate(registrationSchema), asyncH
         gender: request.body.gender,
       });
     } else {
-      await Doctor.create({
+      const doctor = await Doctor.create({
         user: user._id,
         name,
         phone: request.body.phone,
@@ -73,8 +74,13 @@ router.post("/register", registrationLimit, validate(registrationSchema), asyncH
         approvalStatus: "pending",
         isActive: false,
       });
+      if (request.file) {
+        doctor.image = await uploadDoctorImage(request.file, doctor._id.toString());
+        await doctor.save();
+      }
     }
   } catch (error) {
+    await Doctor.deleteOne({ user: user._id });
     await User.deleteOne({ _id: user._id });
     throw error;
   }

@@ -52,7 +52,7 @@ io.use((socket, next) => {
 });
 io.on("connection", (socket) => {
   socket.join(socket.user.sub);
-  if (["admin", "super_admin", "hospital_admin", "receptionist"].includes(socket.user.role)) socket.join("staff");
+  if (["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"].includes(socket.user.role)) socket.join("staff");
 });
 app.disable("x-powered-by");
 app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);

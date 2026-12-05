@@ -8,7 +8,7 @@ const userSchema = new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
   phone: { type: String, trim: true, maxlength: 30 },
   passwordHash: { type: String, required: true, select: false },
-  role: { type: String, enum: ["patient", "doctor", "admin", "super_admin", "hospital_admin", "receptionist"], default: "patient", required: true },
+  role: { type: String, enum: ["patient", "doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"], default: "patient", required: true },
   isActive: { type: Boolean, default: true },
 }, options);
 
@@ -18,6 +18,14 @@ const patientSchema = new Schema({
   age: { type: Number, min: 1, max: 120 },
   gender: { type: String, enum: ["female", "male", "other", "prefer-not-to-say"] },
   dateOfBirth: Date,
+  address: {
+    line1: { type: String, trim: true, maxlength: 120 },
+    line2: { type: String, trim: true, maxlength: 120 },
+    city: { type: String, trim: true, maxlength: 80 },
+    region: { type: String, trim: true, maxlength: 80 },
+    postalCode: { type: String, trim: true, maxlength: 20 },
+    country: { type: String, trim: true, maxlength: 80 },
+  },
   emergencyContact: { name: String, phone: String, relationship: String },
   medicalHistory: { type: String, maxlength: 5000, select: false },
   favoriteDoctors: [{ type: Schema.Types.ObjectId, ref: "Doctor" }],
@@ -37,6 +45,19 @@ const hospitalSchema = new Schema({
     longitude: { type: Number, min: -180, max: 180 },
   },
   hasEmergencyDepartment: { type: Boolean, default: false },
+  bedInventory: {
+    type: new Schema({
+      totalBeds: { type: Number, required: true, min: 0, max: 100000, validate: Number.isInteger },
+      occupiedBeds: { type: Number, required: true, min: 0, max: 100000, validate: Number.isInteger },
+      icuTotalBeds: { type: Number, required: true, min: 0, max: 100000, validate: Number.isInteger },
+      icuOccupiedBeds: { type: Number, required: true, min: 0, max: 100000, validate: Number.isInteger },
+      emergencyTotalBeds: { type: Number, required: true, min: 0, max: 100000, validate: Number.isInteger },
+      emergencyOccupiedBeds: { type: Number, required: true, min: 0, max: 100000, validate: Number.isInteger },
+      updatedAt: { type: Date, required: true },
+      updatedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    }, { _id: false, versionKey: false }),
+    default: undefined,
+  },
   emergencyPhone: { type: String, trim: true, maxlength: 30 },
   socialLinks: {
     facebook: { type: String, trim: true, maxlength: 300 },
@@ -86,7 +107,7 @@ const appointmentSchema = new Schema({
   department: { type: Schema.Types.ObjectId, ref: "Department" },
   date: { type: Date, required: true, index: true },
   slot: { type: String, required: true, trim: true },
-  status: { type: String, enum: ["pending", "confirmed", "rejected", "completed", "cancelled"], default: "pending", index: true },
+  status: { type: String, enum: ["pending", "confirmed", "checked-in", "in-consultation", "rejected", "completed", "cancelled"], default: "pending", index: true },
   visitType: { type: String, enum: ["in-person", "online"], default: "in-person" },
   amount: { type: Number, required: true, min: 0 },
   paymentStatus: { type: String, enum: ["unpaid", "pending", "paid", "refunded"], default: "unpaid" },

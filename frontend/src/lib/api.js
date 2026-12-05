@@ -30,6 +30,26 @@ export async function api(path, options = {}) {
   }
 }
 
+export async function downloadFile(path, filename) {
+  try {
+    const response = await client.get(path, { responseType: "blob" });
+    const url = URL.createObjectURL(response.data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    const responseData = error.response?.data;
+    const responseMessage = responseData instanceof Blob
+      ? JSON.parse(await responseData.text()).message
+      : responseData?.message;
+    throw new Error(responseMessage || (error.request ? "The API is unavailable. Check your connection and try again." : "We couldn't complete your request. Please try again."));
+  }
+}
+
 export function formatDate(date) {
   return new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(date));
 }

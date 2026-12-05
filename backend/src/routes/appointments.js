@@ -54,7 +54,7 @@ router.get("/me", asyncHandler(async (request, response) => {
     if (!doctor) throw new AppError(404, "Doctor profile was not found.");
     if (doctor.approvalStatus && doctor.approvalStatus !== "approved") throw new AppError(403, "Your doctor registration must be approved before viewing patient appointments.");
     filter.doctor = doctor._id;
-  } else if (!["admin", "super_admin", "hospital_admin", "receptionist"].includes(request.user.role)) {
+  } else if (!["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"].includes(request.user.role)) {
     throw new AppError(403, "You don’t have permission to view appointments.");
   }
   const appointments = await Appointment.find(filter).sort({ date: -1 }).limit(100).populate(populateAppointment);
@@ -103,7 +103,7 @@ router.post("/", requirePatient, validate(bookingSchema), asyncHandler(async (re
   return response.status(201).json({ appointment: await Appointment.findById(appointment._id).populate(populateAppointment) });
 }));
 
-router.patch("/:id/status", authorize("doctor", "admin", "super_admin", "hospital_admin", "receptionist"), validate(z.object({
+router.patch("/:id/status", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), validate(z.object({
   status: z.enum(["confirmed", "rejected"]),
 })), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
@@ -132,7 +132,7 @@ router.patch("/:id/status", authorize("doctor", "admin", "super_admin", "hospita
   return response.json({ appointment: await Appointment.findById(appointment._id).populate(populateAppointment) });
 }));
 
-router.patch("/:id/cancel", authorize("patient", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (request, response) => {
+router.patch("/:id/cancel", authorize("patient", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
   const filter = { _id: id.data, status: { $in: ["pending", "confirmed"] } };
@@ -149,7 +149,7 @@ router.patch("/:id/cancel", authorize("patient", "admin", "super_admin", "hospit
   return response.json({ appointment });
 }));
 
-router.patch("/:id/complete", authorize("doctor", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (request, response) => {
+router.patch("/:id/complete", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
   const filter = { _id: id.data, status: "confirmed" };

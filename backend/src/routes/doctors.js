@@ -1,11 +1,18 @@
 import { Router } from "express";
 import { z } from "zod";
 import { Doctor, DoctorAvailability, Hospital } from "../models.js";
-import { AppError, asyncHandler, authorize, objectId, requireAuth, validate } from "../middleware.js";
-import { isPastSlot } from "../time.js";
+import { AppError, asyncHandler, authorize, objectId, requireAuth, requirePatient, validate } from "../middleware.js";
+import { hospitalClock, isPastSlot } from "../time.js";
+import { approximateTravelMinutes, distanceInKilometers } from "../geo.js";
+import { receiveDoctorImage, uploadDoctorImage } from "../doctor-images.js";
 
 const router = Router();
 const dayStart = (value) => new Date(`${value}T00:00:00.000Z`);
+const shiftDay = (value, days) => {
+  const date = dayStart(value);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
 const escaped = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const approvedDoctorFilter = { isActive: true, $and: [{ $or: [{ approvalStatus: "approved" }, { approvalStatus: { $exists: false } }] }] };
 const validDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
@@ -25,10 +32,102 @@ router.get("/", asyncHandler(async (request, response) => {
   return response.json({ doctors });
 }));
 
+router.get("/recommendations/nearby", requireAuth, requirePatient, validate(z.object({
+  latitude: z.coerce.number().min(-90).max(90),
+  longitude: z.coerce.number().min(-180).max(180),
+  speciality: z.string().trim().min(2).max(100).optional(),
+}).strict(), "query"), asyncHandler(async (request, response) => {
+  const { latitude, longitude, speciality } = request.validatedQuery;
+  const filter = { ...approvedDoctorFilter };
+  if (speciality) filter.speciality = new RegExp(`^${escaped(speciality)}$`, "i");
+  const activeHospitalIds = await Hospital.find({
+    isActive: true,
+    "location.latitude": { $type: "number" },
+    "location.longitude": { $type: "number" },
+  }).distinct("_id");
+  if (!activeHospitalIds.length) return response.json({ recommendations: [] });
+  const doctors = await Doctor.find({ ...filter, hospital: { $in: activeHospitalIds } })
+    .select("name speciality image degree experience fees rating hospital")
+    .limit(200)
+    .populate("hospital", "name location address.city timeZone");
+  const locatedDoctors = doctors
+    .filter((doctor) => Number.isFinite(doctor.hospital?.location?.latitude) && Number.isFinite(doctor.hospital?.location?.longitude))
+    .map((doctor) => ({
+      doctor,
+      distanceKm: distanceInKilometers(
+        { latitude, longitude },
+        doctor.hospital.location,
+      ),
+    }))
+    .filter((item) => item.distanceKm !== null)
+    .sort((left, right) => left.distanceKm - right.distanceKm);
+  if (!locatedDoctors.length) return response.json({ recommendations: [] });
+
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const scheduleStart = new Date(today);
+  scheduleStart.setUTCDate(scheduleStart.getUTCDate() - 1);
+  const scheduleEnd = new Date(today);
+  scheduleEnd.setUTCDate(scheduleEnd.getUTCDate() + 7);
+  const doctorIds = locatedDoctors.map(({ doctor }) => doctor._id);
+  const schedules = await DoctorAvailability.find({
+    doctor: { $in: doctorIds },
+    date: { $gte: scheduleStart, $lte: scheduleEnd },
+    "slots.isBooked": false,
+  }).sort({ date: 1 }).select("doctor date slots");
+  const doctorsById = new Map(locatedDoctors.map(({ doctor }) => [doctor._id.toString(), doctor]));
+  const schedulesByDoctor = new Map();
+  for (const schedule of schedules) {
+    const doctor = doctorsById.get(schedule.doctor.toString());
+    if (!doctor) continue;
+    const timeZone = doctor.hospital.timeZone || "Asia/Kolkata";
+    const localDate = schedule.date.toISOString().slice(0, 10);
+    const localToday = hospitalClock(timeZone).date;
+    if (localDate < localToday || localDate > shiftDay(localToday, 6)) continue;
+    const slots = schedule.slots
+      .filter((slot) => !slot.isBooked && !isPastSlot(schedule.date, slot.startAt, timeZone))
+      .map((slot) => ({ date: schedule.date, startAt: slot.startAt }))
+      .sort((left, right) => left.startAt.localeCompare(right.startAt));
+    if (!slots.length) continue;
+    const key = schedule.doctor.toString();
+    schedulesByDoctor.set(key, [...(schedulesByDoctor.get(key) || []), ...slots]);
+  }
+
+  const recommendations = locatedDoctors
+    .map(({ doctor, distanceKm }) => {
+      const availableSlots = schedulesByDoctor.get(doctor._id.toString()) || [];
+      const rating = doctor.rating || 0;
+      const experienceYears = Number.parseInt(doctor.experience, 10) || 0;
+      const score = (availableSlots.length ? 50 : 0)
+        + Math.max(0, 30 - distanceKm) / 30 * 30
+        + rating / 5 * 15
+        + Math.min(experienceYears, 20) / 20 * 5;
+      return {
+        ...doctor.toObject(),
+        distanceKm: Math.round(distanceKm * 10) / 10,
+        approximateTravelMinutes: approximateTravelMinutes(distanceKm),
+        availableSlots,
+        recommendationScore: Math.round(score * 10) / 10,
+      };
+    })
+    .filter((doctor) => doctor.availableSlots.length > 0)
+    .sort((left, right) => right.recommendationScore - left.recommendationScore)
+    .slice(0, 20);
+  return response.json({ recommendations });
+}));
+
 router.get("/me", requireAuth, authorize("doctor"), asyncHandler(async (request, response) => {
   const doctor = await Doctor.findOne({ user: request.user._id }).select("+phone +licenseNumber").populate("hospital", "name timeZone").populate("department", "name");
   if (!doctor) throw new AppError(404, "Doctor profile was not found.");
   return response.json({ doctor });
+}));
+
+router.post("/me/image", requireAuth, authorize("doctor"), receiveDoctorImage, asyncHandler(async (request, response) => {
+  const doctor = await Doctor.findOne({ user: request.user._id });
+  if (!doctor) throw new AppError(404, "Doctor profile was not found.");
+  doctor.image = await uploadDoctorImage(request.file, doctor._id.toString());
+  await doctor.save();
+  return response.json({ doctor: await Doctor.findById(doctor._id).select("+phone +licenseNumber").populate("hospital", "name timeZone").populate("department", "name") });
 }));
 
 router.patch("/me", requireAuth, authorize("doctor"), validate(z.object({
@@ -75,7 +174,7 @@ router.get("/:id/availability", asyncHandler(async (request, response) => {
   return response.json({ availability });
 }));
 
-router.post("/:id/availability", requireAuth, authorize("doctor", "admin", "super_admin", "hospital_admin"), validate(z.object({
+router.post("/:id/availability", requireAuth, authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin"), validate(z.object({
   date: validDay,
   slots: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(24),
 })), asyncHandler(async (request, response) => {
@@ -101,7 +200,7 @@ router.post("/:id/availability", requireAuth, authorize("doctor", "admin", "supe
 router.get("/:id", asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid doctor ID is required.");
-  const doctor = await Doctor.findOne({ _id: id.data, ...approvedDoctorFilter }).populate("hospital", "name address phone timeZone").populate("department", "name");
+  const doctor = await Doctor.findOne({ _id: id.data, ...approvedDoctorFilter }).populate("hospital", "name address phone timeZone location").populate("department", "name");
   if (!doctor) throw new AppError(404, "Doctor was not found.");
   return response.json({ doctor });
 }));

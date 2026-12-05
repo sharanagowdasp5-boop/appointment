@@ -12,7 +12,14 @@ router.get("/hospitals", validate(z.object({
   const hospitals = await Hospital.find({
     isActive: true,
     hasEmergencyDepartment: true,
-  }).sort({ name: 1 }).select("name address phone emergencyPhone workingHours location");
+  }).sort({ name: 1 }).select("name address phone emergencyPhone workingHours location contactDetailsVerified").lean();
+  for (const hospital of hospitals) {
+    if (hospital.contactDetailsVerified) continue;
+    delete hospital.address;
+    delete hospital.phone;
+    delete hospital.emergencyPhone;
+    delete hospital.workingHours;
+  }
   return response.json({ hospitals });
 }));
 
@@ -49,11 +56,11 @@ router.get("/requests/me", asyncHandler(async (request, response) => {
   return response.json({ requests });
 }));
 
-router.get("/requests", authorize("admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (_request, response) => {
+router.get("/requests", authorize("staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (_request, response) => {
   return response.json({ requests: await EmergencyRequest.find().sort({ createdAt: -1 }).limit(100).populate("requester", "name phone") });
 }));
 
-router.patch("/requests/:id/status", authorize("admin", "super_admin", "hospital_admin", "receptionist"), validate(z.object({
+router.patch("/requests/:id/status", authorize("staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), validate(z.object({
   status: z.enum(["acknowledged", "in-progress", "closed"]),
 })), asyncHandler(async (request, response) => {
   const emergencyRequest = await EmergencyRequest.findByIdAndUpdate(request.params.id, { status: request.body.status }, { new: true });

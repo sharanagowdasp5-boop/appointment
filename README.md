@@ -1,8 +1,14 @@
 # MediBook Hospital Appointment System
 
-MediBook is a full-stack hospital appointment application with a responsive React/Vite/Tailwind frontend and a Node/Express/MongoDB API. Patients can find clinicians, request and manage appointments, and review their care history. Doctors can manage availability and appointment requests after administrator approval. Administrators manage users, clinician verification, hospitals, departments, appointments, and analytics.
+MediBook is a full-stack hospital appointment application with a responsive React/Vite/Tailwind frontend and a Node/Express/MongoDB API. Patients can search and sort clinicians, request and manage appointments, view scheduled visits in a calendar, export their visit list, keep family contact profiles, and review their care history. Doctors can manage availability, appointment requests, and encrypted records for completed visits after administrator approval. Administrators manage users, clinician verification, hospitals, departments, appointments, exports, and analytics.
+Administrators can use `/admin` (also available at `/dashboard`). The `staff_admin` role is supported alongside the existing administrator roles; only server-provisioned accounts can use administrative APIs.
+The admin dashboard includes hospital bed inventories. Staff enter verified capacity and current occupancy per hospital; the dashboard computes availability and refreshes saved figures every 30 seconds. It is not connected to an external hospital information system, so figures must be updated by authorized staff.
 
-The application also includes Razorpay checkout, in-app notifications, encrypted medical-record storage, patient reviews, and a Gemini-powered hospital-information assistant. The assistant is restricted to public hospital/department information and appointment navigation; it does not diagnose, triage, or recommend treatment.
+The application also includes Razorpay checkout, in-app notification management, encrypted medical-record storage, patient reviews, and a Gemini-powered hospital-information assistant. Patients can open their own record timeline; assigned clinicians can add notes after completed visits. The assistant is restricted to public hospital/department information and appointment navigation; it does not diagnose, triage, or recommend treatment.
+
+The patient appointment dashboard includes an opt-in live location map, nearby hospital list, and doctor matches. GPS is requested only after the patient chooses to share it and continues until they stop tracking or leave the page; nearby matches use approved doctor/hospital records and actual open appointment slots. Distances are straight-line and travel-time figures are rough estimates, not live routing. OpenStreetMap provides map tiles and Google Maps opens directions externally. Hospital locations and emergency-department status must be entered by an administrator; no map or doctor data is fabricated.
+
+Emergency assistance uses a local, non-diagnostic warning-sign check. Symptom text stays in the browser and is not sent or stored; the check is not medically reviewed, cannot assess every emergency, and must never delay calling local emergency services. The authenticated SOS action stores the submitted location in an emergency request and notifies the hospital team; it does not dispatch an ambulance. The emergency page can map configured facilities, order them by straight-line distance when location is shared, and open verified contacts or directions. Emergency phone links appear only when hospital contact details are verified. Doctor matches use transparent data-based ranking, not AI diagnosis or medical advice.
 
 ## Requirements
 
@@ -22,7 +28,7 @@ The application also includes Razorpay checkout, in-app notifications, encrypted
    npm install
    ```
 
-   Set `MONGODB_URI`, a random `JWT_SECRET` with at least 32 characters, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in `backend/.env`. `CLIENT_ORIGIN` is a comma-separated list of exact frontend origins; do not include paths. Enable optional integrations by setting `GEMINI_API_KEY` and Razorpay credentials.
+   Set `MONGODB_URI`, a random `JWT_SECRET` with at least 32 characters, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in `backend/.env`. `CLIENT_ORIGIN` is a comma-separated list of exact frontend origins; do not include paths. Enable optional integrations by setting `GEMINI_API_KEY` and Razorpay credentials. Doctor profile image uploads require the backend-only Cloudinary credentials.
 
    Generate an AES-256-GCM key for medical records:
 
@@ -38,6 +44,8 @@ The application also includes Razorpay checkout, in-app notifications, encrypted
    ```
 
    The API listens on `http://localhost:4000`. The seed script creates a local development hospital, departments, sample clinicians, and availability. Set `DOCTOR_PASSWORD` before seeding if clinician login accounts are needed. Do not use the development seed accounts or sample records in production. The administrator account is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+   To create or reset only the configured admin account without adding sample data, run `npm run seed:admin`. It refuses to elevate an existing non-admin account.
+   To add 10 clearly labeled development doctors, 10 test patient accounts, and sample appointment availability, run `npm run seed:demo`. This command is idempotent and refuses to run with `NODE_ENV=production`. Demo doctors use the bundled local portraits; demo patients receive random, undisclosed passwords and cannot sign in.
 
 3. In another terminal, configure and run the frontend:
 
@@ -64,6 +72,7 @@ The application also includes Razorpay checkout, in-app notifications, encrypted
 | `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Backend | Initial administrator created by the seed command |
 | `DOCTOR_PASSWORD` | Backend | Optional password for local seeded doctors |
 | `MEDICAL_RECORD_ENCRYPTION_KEY` | Backend | Base64-encoded 32-byte encryption key |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Backend | Required for secure doctor profile image and medical document uploads; never expose these to the frontend |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Backend | Payment credentials; never expose the secret to the frontend |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Backend | Optional assistant integration |
 | `VITE_API_URL` | Frontend | Backend origin; blank uses the local Vite proxy |
@@ -83,9 +92,14 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `GET` | `/api/auth/me`, `/api/auth/profile` | Current account/profile |
 | `PATCH` | `/api/auth/me` | Update account and patient details |
 | `GET` | `/api/doctors`, `/api/doctors/:id` | Approved clinician directory/profile |
+| `GET` | `/api/doctors/recommendations/nearby?latitude=...&longitude=...&speciality=...` | Patient-only nearby approved doctors with real open slots |
 | `GET` | `/api/specializations` | Active specialization catalog |
 | `GET` | `/api/doctors/:id/availability?from=YYYY-MM-DD&to=YYYY-MM-DD` | Public availability lookup |
+| `GET`, `POST` | `/api/emergency/hospitals`, `/api/emergency/requests` | Emergency facility lookup and authenticated SOS request |
+| `GET` | `/api/emergency/requests/me` | Current user’s emergency request history |
+| `GET`, `POST`, `DELETE` | `/api/family` | Patient-owned family contact profiles |
 | `GET`, `PATCH` | `/api/doctors/me` | Doctor profile |
+| `POST` | `/api/doctors/me/image` | Doctor uploads their own JPEG, PNG, or WebP profile image (5 MB max) |
 | `POST` | `/api/doctors/:id/availability` | Doctor’s own or admin-managed availability |
 | `GET` | `/api/hospitals`, `/api/departments` | Active hospital/department directory; public contact fields appear only after admin verification |
 | `POST` | `/api/newsletter`, `/api/newsletter/unsubscribe` | Save an opted-in newsletter address or remove its subscription (rate limited) |
@@ -101,13 +115,25 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `GET`, `POST` | `/api/medical-records` | Read own records or add a record for a completed visit (doctor/admin) |
 | `POST` | `/api/reviews` | Patient review for a completed visit |
 | `GET` | `/api/admin/analytics`, `/api/admin/users`, `/api/admin/doctors`, `/api/admin/specializations`, `/api/admin/hospitals`, `/api/admin/newsletter` | Admin analytics, accounts, clinicians, contact settings, and saved newsletter subscriptions |
+| `GET` | `/api/admin/bed-availability` | Protected bed capacity and occupancy summary for configured hospitals |
+| `PATCH` | `/api/admin/hospitals/:id/beds` | Update validated total, occupied, ICU, and emergency bed counts; changes are audited |
+| `GET`, `POST` | `/api/admin/patients` | Search/paginate patient profiles or create a patient account |
+| `GET` | `/api/admin/patients/:id` | Audited patient profile with appointment and payment history |
+| `PATCH` | `/api/admin/patients/:id` | Update patient contact and demographic details |
+| `GET` | `/api/admin/patients/export.csv` | Audited CSV export of patient directory fields |
+| `GET` | `/api/admin/appointments` | Search and filter appointments by status, date range, and patient/doctor/hospital/ID |
+| `GET` | `/api/admin/appointments/export.csv` | Audited CSV export using appointment search and filters; excludes medical-record contents |
+| `PATCH` | `/api/admin/appointments/:id/status`, `/api/admin/appointments/:id/reschedule` | Advance appointment status through its workflow or move it to an available slot |
 | `POST`, `PATCH` | `/api/admin/hospitals`, `/api/admin/departments`, `/api/admin/doctors`, `/api/admin/specializations` | Admin CRUD for care locations, departments, clinicians, and specializations |
 | `PATCH` | `/api/admin/doctors/:id/approval` | Admin approves or rejects clinician registration |
+| `POST` | `/api/admin/doctors/:id/image` | Authorized admin uploads a doctor profile image (5 MB max) |
 | `PATCH` | `/api/admin/users/:id/status` | Admin activates/deactivates a user |
 
 All API responses use JSON. Validation errors return `400`; unauthenticated requests return `401`; role/ownership failures return `403`; missing resources return `404`; duplicate account or slot conflicts return `409`. Appointment slots are reserved atomically and protected by a unique active-slot index. Rejections and cancellations release the slot.
 
-Newsletter signup accepts `POST /api/newsletter` with `{ "email": "person@example.com", "consent": true }`; consent is required and the route is rate limited. To withdraw, send `POST /api/newsletter/unsubscribe` with `{ "email": "person@example.com" }`. The service records opt-ins but does not deliver email without a configured mailing provider. Administrators can edit hospital phone, email, emergency phone, working hours, address, and HTTPS social URLs through `PATCH /api/admin/hospitals/:id`; public APIs omit these fields until `contactDetailsVerified` is explicitly set to `true`.
+Patient management records access to patient lists, profiles, exports, updates, and account status changes in `AuditLog`. The CSV export excludes medical-record contents and protects spreadsheet formula-like values. Patient accounts are deactivated rather than permanently deleted so appointment and audit history remain intact. Admin appointment status changes follow `pending → confirmed → checked-in → in-consultation → completed`; pending appointments may instead be rejected or cancelled, and confirmed appointments may be cancelled.
+
+Newsletter signup accepts `POST /api/newsletter` with `{ "email": "person@example.com", "consent": true }`; consent is required and the route is rate limited. To withdraw, send `POST /api/newsletter/unsubscribe` with `{ "email": "person@example.com" }`. The service records opt-ins but does not deliver email without a configured mailing provider. Administrators can edit hospital phone, emergency phone, emergency-department status, map coordinates, email, working hours, address, and HTTPS social URLs through the hospital settings in the dashboard and `PATCH /api/admin/hospitals/:id`; public APIs omit contact fields until `contactDetailsVerified` is explicitly set to `true`. Doctor images are stored in the `medibook/doctor-profiles` Cloudinary folder; only JPEG, PNG, and WebP files up to 5 MB are accepted.
 
 ## Tests and quality checks
 

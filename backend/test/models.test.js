@@ -61,6 +61,7 @@ test("hospital contact details remain private until explicitly verified", () => 
 test("password hashes and medical-record content are excluded from default queries", () => {
   assert.equal(User.schema.path("passwordHash").options.select, false);
   assert.equal(MedicalRecord.schema.path("content").options.select, false);
+  assert.ok(User.schema.path("role").enumValues.includes("staff_admin"));
 });
 
 test("patient and doctor registration validate role-specific details", () => {
@@ -85,9 +86,12 @@ test("patient and doctor registration validate role-specific details", () => {
 test("appointment requests start pending and support doctor rejection", () => {
   assert.equal(new Appointment().status, "pending");
   assert.ok(Appointment.schema.path("status").enumValues.includes("rejected"));
+  assert.ok(Appointment.schema.path("status").enumValues.includes("checked-in"));
+  assert.ok(Appointment.schema.path("status").enumValues.includes("in-consultation"));
 });
 
 test("patient demographics and doctor license are represented in private profile fields", () => {
   assert.equal(Patient.schema.path("age").options.max, 120);
+  assert.ok(Patient.schema.path("address.city"));
   assert.equal(Doctor.schema.path("licenseNumber").options.select, false);
 });

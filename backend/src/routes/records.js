@@ -71,7 +71,7 @@ router.get("/", asyncHandler(async (request, response) => {
   return response.json({ records: records.map((record) => ({ id: record._id, patient: record.patient, doctor: record.doctor, appointment: record.appointment, recordType: record.recordType, title: record.title, content: decrypt(record.content), createdAt: record.createdAt })) });
 }));
 
-router.post("/", authorize("doctor", "admin", "super_admin", "hospital_admin"), validate(z.object({
+router.post("/", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin"), validate(z.object({
   appointmentId: z.string().regex(/^[a-f\d]{24}$/i),
   recordType: z.enum(["note", "prescription", "lab-result", "document"]),
   title: z.string().trim().min(2).max(160),
@@ -96,7 +96,7 @@ router.post("/", authorize("doctor", "admin", "super_admin", "hospital_admin"), 
   return response.status(201).json({ record: { id: record._id, recordType: record.recordType, title: record.title, createdAt: record.createdAt } });
 }));
 
-router.post("/upload", authorize("patient", "doctor", "admin", "super_admin", "hospital_admin"), upload.single("file"), asyncHandler(async (request, response) => {
+router.post("/upload", authorize("patient", "doctor", "staff_admin", "admin", "super_admin", "hospital_admin"), upload.single("file"), asyncHandler(async (request, response) => {
   if (!request.file) throw new AppError(400, "A PDF, JPEG, or PNG file is required.");
   if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
     throw new AppError(503, "Secure document uploads are not configured.");
