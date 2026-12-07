@@ -1,6 +1,6 @@
 import jwt from "jsonwebtoken";
 import { z } from "zod";
-import { Patient, User } from "./models.js";
+import { Patient, User } from "../models/index.js";
 
 export class AppError extends Error {
   constructor(status, message, details) {

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { io } from "socket.io-client";
-import { API_ORIGIN, api } from "../lib/api";
+import { API_ORIGIN, api } from "../api/client";
 
 const LocationMap = lazy(() => import("./LocationMap.jsx"));
 

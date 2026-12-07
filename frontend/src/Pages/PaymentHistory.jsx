@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { useApp } from "../Context/AppContext";
-import { api, formatDate } from "../lib/api";
+import { useApp } from "../contexts/AppContext";
+import { api, formatDate } from "../api/client";
 
 function currency(amount, code = "INR") {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: code, maximumFractionDigits: 2 }).format(amount || 0);
@@ -124,6 +124,7 @@ export default function PaymentHistory() {
         <p>Hospital: <strong>{receipt.appointment?.hospital || "—"}</strong></p>
         <p>Appointment: <strong>{receipt.appointment?.date ? `${formatDate(receipt.appointment.date)} · ${receipt.appointment.slot || ""}` : "—"}</strong></p>
         <p>Payment method: <strong>{receipt.method === "cash-at-hospital" ? "Cash at Hospital" : "Razorpay"}</strong></p>
+        {receipt.transactionId && <p>Transaction ID: <strong>{receipt.transactionId}</strong></p>}
         <div className="payment-receipt-total"><span>Total received</span><strong>{currency(receipt.amount, receipt.currency)}</strong></div>
         <small>This receipt confirms a payment recorded by MediBook Care.</small>
       </section>, document.body)}

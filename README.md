@@ -76,11 +76,14 @@ Administrators can monitor patient-shared emergency request locations on the das
 | `DOCTOR_PASSWORD` | Backend | Optional password for local seeded doctors |
 | `MEDICAL_RECORD_ENCRYPTION_KEY` | Backend | Base64-encoded 32-byte encryption key |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Backend | Required for secure doctor profile image and medical document uploads; never expose these to the frontend |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Backend | Payment credentials; never expose the secret to the frontend |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Backend | Razorpay Standard Checkout credentials; use `rzp_test_` credentials for Test Mode and never expose the secret to the frontend |
+| `RAZORPAY_WEBHOOK_SECRET` | Backend | Secret configured for the Razorpay webhook endpoint; keep it private |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Backend | Optional assistant integration |
 | `VITE_API_URL` | Frontend | Backend origin; blank uses the local Vite proxy |
 
 `backend/.env.example` and `frontend/.env.example` are templates. Keep real credentials in local ignored `.env` files or deployment environment settings; never commit them.
+
+For Razorpay Test Mode, configure the test key ID and secret in `backend/.env`. Configure a Razorpay webhook for `/api/payments/webhook`, set its signing secret as `RAZORPAY_WEBHOOK_SECRET`, and subscribe to `payment.authorized`, `payment.captured`, `payment.failed`, `refund.processed`, and `refund.failed`. Checkout remains unavailable until both key values are configured. The webhook verifies Razorpay's signature against the original request body and deduplicates on a hash of that signed body to prevent replayed deliveries from duplicating or overwriting payment state.
 
 ## API reference
 
@@ -115,6 +118,10 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `PATCH` | `/api/appointments/queue/today` | Doctor pauses or resumes today’s queue with `{ "isPaused": true }` |
 | `POST` | `/api/appointments/queue/today/call-next` | Doctor calls the highest-priority checked-in patient when the queue is active |
 | `GET` | `/api/appointments/:id/queue` | Patient-only live status for their own active appointment |
+| `GET` | `/api/reception/dashboard` | Receptionist-only today's appointments and queue data for the assigned hospital |
+| `GET` | `/api/reception/appointments/:id` | Verify an appointment at the assigned hospital for its local appointment date |
+| `PATCH` | `/api/reception/appointments/:id/check-in` | Check in a confirmed in-person appointment and assign its queue token |
+| `GET` | `/api/reception/cash-payments` | Receptionist-only pending cash payments at the assigned hospital |
 | `PATCH` | `/api/appointments/:id/priority` | Doctor or authorized clinical admin records normal/urgent/emergency triage with a reason |
 | `GET`, `POST` | `/api/patients/me/addresses` | Patient-owned saved addresses for appointment booking |
 | `PATCH`, `DELETE` | `/api/patients/me/addresses/:addressId` | Update or remove one of the patient’s saved addresses |
@@ -128,6 +135,7 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `PATCH` | `/api/notifications/:id/read` | Mark own notification as read |
 | `GET` | `/api/payments/options` | Patient-only payment methods available from the backend configuration |
 | `POST` | `/api/payments/order`, `/api/payments/verify` | Patient Razorpay order and server-side signature plus captured-payment verification |
+| `POST` | `/api/payments/webhook` | Razorpay-signed payment and refund status updates |
 | `POST` | `/api/payments/failure` | Record a failed payment only after confirming its state with Razorpay |
 | `GET` | `/api/payments/me` | Patient-only payment history without provider identifiers |
 | `GET` | `/api/payments/:id/receipt` | Patient-only receipt data for a verified, paid transaction |
@@ -145,6 +153,9 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `POST` | `/api/reviews` | Patient review for a completed visit |
 | `GET` | `/api/admin/analytics`, `/api/admin/users`, `/api/admin/doctors`, `/api/admin/specializations`, `/api/admin/hospitals`, `/api/admin/newsletter` | Admin analytics, accounts, clinicians, contact settings, and saved newsletter subscriptions |
 | `GET` | `/api/admin/bed-availability` | Protected bed capacity and occupancy summary for configured hospitals |
+| `GET` | `/api/beds`, `/api/beds/options` | Authenticated per-bed inventory, filtered status totals, and scoped hospital/department/filter options; receptionists and hospital admins are restricted to their assigned hospital |
+| `POST`, `PATCH` | `/api/beds`, `/api/beds/:id` | Admin or hospital-admin bed creation and detail/status updates; bed numbers are unique within each hospital |
+| `POST` | `/api/beds/:id/assign`, `/api/beds/:id/discharge` | Admin, hospital-admin, or assigned-hospital receptionist changes between available/reserved and occupied/available; operations are audited |
 | `GET` | `/api/admin/queues/live?date=YYYY-MM-DD` | Authorized staff overview of active daily queues across clinics |
 | `PATCH` | `/api/admin/hospitals/:id/beds` | Update validated total, occupied, ICU, and emergency bed counts; changes are audited |
 | `GET`, `POST` | `/api/admin/patients` | Search/paginate patient profiles or create a patient account |
@@ -154,16 +165,22 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `GET` | `/api/admin/appointments` | Search and filter appointments by status, date range, and patient/doctor/hospital/ID |
 | `GET` | `/api/admin/appointments/export.csv` | Audited CSV export using appointment search and filters; excludes medical-record contents |
 | `PATCH` | `/api/admin/appointments/:id/status`, `/api/admin/appointments/:id/reschedule` | Advance appointment status through its workflow or move it to an available slot |
-| `POST`, `PATCH` | `/api/admin/hospitals`, `/api/admin/departments`, `/api/admin/doctors`, `/api/admin/specializations` | Admin CRUD for care locations, departments, clinicians, and specializations |
+| `POST` | `/api/admin/hospitals/:id/image` | Upload or replace a JPEG, PNG, or WebP hospital image (5 MB max) |
+| `GET`, `POST` | `/api/admin/departments` | Hospital-scoped admin department list with doctor/appointment counts and department creation |
+| `PATCH`, `DELETE` | `/api/admin/departments/:id` | Update department details/status or delete only after linked doctors, beds, and appointments are reassigned |
+| `POST` | `/api/admin/departments/:id/image` | Upload or replace a JPEG, PNG, or WebP department image (5 MB max) |
+| `POST`, `PATCH` | `/api/admin/hospitals`, `/api/admin/doctors`, `/api/admin/specializations` | Admin management for care locations, clinicians, and specializations |
 | `PATCH` | `/api/admin/doctors/:id/approval` | Admin approves or rejects clinician registration |
 | `POST` | `/api/admin/doctors/:id/image` | Authorized admin uploads a doctor profile image (5 MB max) |
 | `PATCH` | `/api/admin/users/:id/status` | Admin activates/deactivates a user |
 
 All API responses use JSON. Validation errors return `400`; unauthenticated requests return `401`; role/ownership failures return `403`; missing resources return `404`; duplicate account or slot conflicts return `409`. Appointment slots are reserved atomically and protected by a unique active-slot index. Rejections, cancellations, and no-shows release the slot and cancel pending payment records; payments already verified as paid remain recorded and may require an authorized refund. Cash at Hospital stays pending until an authorized receptionist or staff member records collection. Appointment status and reschedule history is stored with each appointment. Clinic queue tokens are allocated atomically per doctor and calendar date, persist on appointment records, and are protected by a unique index. Queue order honors clinically recorded priority, then scheduled slot and token; only checked-in patients (and the current consultation) count toward wait estimates. Estimates are calculated from the doctor’s configured average duration and are hidden while the queue is paused. Queue changes publish authenticated Socket.IO events with the existing polling fallback, and patients receive in-app notifications when their turn approaches. No SMS or WhatsApp provider is configured, so external delivery is not claimed.
 
+Administrators create receptionist accounts and assign each receptionist to an active hospital from the admin dashboard. Reception data and check-in are restricted to that hospital and its local appointment date. Confirmed in-person appointment slips include a QR code; reception can scan it in supported browsers or enter the appointment ID manually. Receptionists receive queue updates for their assigned hospital only.
+
 Patient management records access to patient lists, profiles, exports, updates, and account status changes in `AuditLog`. The CSV export excludes medical-record contents and protects spreadsheet formula-like values. Patient accounts are deactivated rather than permanently deleted so appointment and audit history remain intact. Admin appointment status changes follow `pending → confirmed → checked-in → in-consultation → completed`; pending appointments may instead be rejected or cancelled, and confirmed appointments may be cancelled.
 
-Newsletter signup accepts `POST /api/newsletter` with `{ "email": "person@example.com", "consent": true }`; consent is required and the route is rate limited. To withdraw, send `POST /api/newsletter/unsubscribe` with `{ "email": "person@example.com" }`. The service records opt-ins but does not deliver email without a configured mailing provider. Administrators can edit hospital phone, emergency phone, emergency-department status, map coordinates, email, working hours, address, and HTTPS social URLs through the hospital settings in the dashboard and `PATCH /api/admin/hospitals/:id`; public APIs omit contact fields until `contactDetailsVerified` is explicitly set to `true`. Doctor images are stored in the `medibook/doctor-profiles` Cloudinary folder; only JPEG, PNG, and WebP files up to 5 MB are accepted.
+Newsletter signup accepts `POST /api/newsletter` with `{ "email": "person@example.com", "consent": true }`; consent is required and the route is rate limited. To withdraw, send `POST /api/newsletter/unsubscribe` with `{ "email": "person@example.com" }`. The service records opt-ins but does not deliver email without a configured mailing provider. Administrators can edit hospital phone, emergency phone, emergency-department status, email, working hours, address, and HTTPS social URLs through the hospital settings in the dashboard and `PATCH /api/admin/hospitals/:id`; public APIs omit contact fields until `contactDetailsVerified` is explicitly set to `true`. Existing map coordinates are preserved for directions but are no longer editable in the dashboard. Doctor images are stored in the `medibook/doctor-profiles` Cloudinary folder, hospital images in `medibook/hospital-images`, and department images in `medibook/department-images`; only JPEG, PNG, and WebP files up to 5 MB are accepted. Department assignment data is derived from each doctor’s existing department reference, while the admin response also exposes `departmentName`, `departmentImage`, `hospitalId`, `assignedDoctors`, `status`, and doctor/appointment counts without duplicating relationship data. Department removal is blocked while doctors, beds, or appointments still reference it.
 
 ## Tests and quality checks
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { csvCell } from "../src/csv.js";
+import { csvCell } from "../src/helpers/csv.js";
 
 test("CSV cells quote and escape delimiters and quotes", () => {
   assert.equal(csvCell('North, "Central" Hospital'), '"North, ""Central"" Hospital"');

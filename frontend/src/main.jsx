@@ -2,9 +2,10 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { LazyMotion, MotionConfig, domAnimation } from 'framer-motion'
 import './index.css'
+import './styles/hospital-design.css'
 import App from './App.jsx'
 import {BrowserRouter } from 'react-router-dom'
-import AppcontextProvider from './Context/AppContext.jsx'
+import AppContextProvider from './contexts/AppContext.jsx'
 
 
 createRoot(document.getElementById('root')).render(
@@ -12,9 +13,9 @@ createRoot(document.getElementById('root')).render(
     <LazyMotion features={domAnimation}>
       <MotionConfig reducedMotion="user">
         <BrowserRouter>
-          <AppcontextProvider>
+          <AppContextProvider>
             <App />
-          </AppcontextProvider>
+          </AppContextProvider>
         </BrowserRouter>
       </MotionConfig>
     </LazyMotion>

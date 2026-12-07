@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canTransitionEmergencyStatus, getEmergencyStatusTransitions } from "../src/emergency-workflow.js";
+import { canTransitionEmergencyStatus, getEmergencyStatusTransitions } from "../src/services/emergency-workflow.js";
 
 test("emergency requests follow a one-way response lifecycle", () => {
   assert.equal(canTransitionEmergencyStatus("requested", "acknowledged"), true);

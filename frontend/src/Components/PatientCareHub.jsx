@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, formatDate } from "../lib/api";
-import { approximateTravelMinutes, directionsUrl, distanceInKilometers, getBrowserLocation } from "../lib/geo";
+import { api, formatDate } from "../api/client";
+import { approximateTravelMinutes, directionsUrl, distanceInKilometers, getBrowserLocation } from "../services/geo";
 import DoctorImage from "./DoctorImage";
 
 const emergencyPattern = /\b(chest pain|chest pressure|can't breathe|cannot breathe|difficulty breathing|shortness of breath|unconscious|not responding|stroke|face droop|slurred speech|sudden weakness|severe bleeding|bleeding heavily|choking|throat swelling|anaphylaxis|seizure)\b/i;

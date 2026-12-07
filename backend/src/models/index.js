@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { BED_STATUSES, BED_TYPES } from "../constants/bed-management.js";
 
 const { Schema, model } = mongoose;
 const options = { timestamps: true, versionKey: false };
@@ -9,6 +10,7 @@ const userSchema = new Schema({
   phone: { type: String, trim: true, maxlength: 30 },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ["patient", "doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"], default: "patient", required: true },
+  hospital: { type: Schema.Types.ObjectId, ref: "Hospital", default: null },
   isActive: { type: Boolean, default: true },
   failedLoginAttempts: { type: Number, default: 0, select: false },
   lockedUntil: { type: Date, default: null, select: false },
@@ -58,6 +60,7 @@ const patientSchema = new Schema({
 
 const hospitalSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 120 },
+  image: { type: String, trim: true },
   address: { line1: String, line2: String, city: String, region: String, postalCode: String, country: String },
   phone: { type: String, trim: true },
   email: { type: String, lowercase: true, trim: true },
@@ -94,11 +97,40 @@ const hospitalSchema = new Schema({
 
 const departmentSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 100 },
+  normalizedName: { type: String, trim: true, lowercase: true, select: false },
+  departmentCode: { type: String, trim: true, uppercase: true, maxlength: 30 },
   description: { type: String, maxlength: 1000 },
+  image: { type: String, trim: true, maxlength: 500, default: "" },
   hospital: { type: Schema.Types.ObjectId, ref: "Hospital", required: true },
+  specialties: [{ type: String, trim: true, maxlength: 100 }],
+  assignedDoctors: [{ type: Schema.Types.ObjectId, ref: "Doctor" }],
+  status: { type: String, enum: ["active", "inactive"], default: "active", index: true },
   isActive: { type: Boolean, default: true },
 }, options);
 departmentSchema.index({ hospital: 1, name: 1 }, { unique: true });
+departmentSchema.index(
+  { hospital: 1, normalizedName: 1 },
+  { unique: true, partialFilterExpression: { normalizedName: { $type: "string" } } },
+);
+departmentSchema.index(
+  { hospital: 1, departmentCode: 1 },
+  { unique: true, partialFilterExpression: { departmentCode: { $type: "string" } } },
+);
+
+const bedSchema = new Schema({
+  hospital: { type: Schema.Types.ObjectId, ref: "Hospital", required: true, index: true },
+  department: { type: Schema.Types.ObjectId, ref: "Department", default: null },
+  bedNumber: { type: String, required: true, trim: true, uppercase: true, maxlength: 40 },
+  ward: { type: String, required: true, trim: true, maxlength: 80 },
+  floor: { type: String, required: true, trim: true, maxlength: 40 },
+  bedType: { type: String, enum: BED_TYPES, required: true, default: "general", index: true },
+  status: { type: String, enum: BED_STATUSES, required: true, default: "available", index: true },
+  assignedAt: Date,
+  lastDischargedAt: Date,
+  statusUpdatedAt: { type: Date, required: true, default: Date.now },
+}, options);
+bedSchema.index({ hospital: 1, bedNumber: 1 }, { unique: true });
+bedSchema.index({ hospital: 1, status: 1, ward: 1, floor: 1 });
 
 const specializationSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 100, unique: true },
@@ -113,8 +145,11 @@ const doctorSchema = new Schema({
   licenseNumber: { type: String, trim: true, maxlength: 80, unique: true, sparse: true, select: false },
   image: { type: String, default: "" },
   speciality: { type: String, required: true, trim: true, maxlength: 100, index: true },
+  specialties: [{ type: String, trim: true, maxlength: 100 }],
   department: { type: Schema.Types.ObjectId, ref: "Department" },
   hospital: { type: Schema.Types.ObjectId, ref: "Hospital" },
+  consultationFee: { type: Number, min: 0, max: 100000 },
+  availability: { type: Schema.Types.Mixed, default: {} },
   degree: { type: String, trim: true, maxlength: 120 },
   experience: { type: String, trim: true, maxlength: 80 },
   about: { type: String, maxlength: 2000 },
@@ -144,6 +179,8 @@ const appointmentSchema = new Schema({
       phone: { type: String, required: true, trim: true, maxlength: 30 },
       email: { type: String, required: true, lowercase: true, trim: true, maxlength: 254 },
       age: { type: Number, min: 1, max: 120 },
+      whatsappConsent: { type: Boolean, default: false },
+      whatsappConsentAt: Date,
       addressType: { type: String, enum: ["home", "work", "other"], required: true },
       address: {
         houseNumber: { type: String, required: true, trim: true, maxlength: 80 },
@@ -225,6 +262,7 @@ const paymentSchema = new Schema({
   currency: { type: String, default: "INR" },
   status: { type: String, enum: ["created", "processing", "pending", "paid", "failed", "refund-pending", "refunded", "cancelled"], default: "created", index: true },
   activePaymentKey: { type: String, unique: true, sparse: true },
+  webhookEventHashes: { type: [String], default: [], select: false },
   receiptNumber: { type: String, unique: true, sparse: true },
   collectedBy: { type: Schema.Types.ObjectId, ref: "User" },
   collectedAt: Date,
@@ -345,11 +383,20 @@ const auditLogSchema = new Schema({
   metadata: { type: Schema.Types.Mixed, default: {} },
 }, options);
 
+const receptionistAttendanceSchema = new Schema({
+  receptionist: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  hospital: { type: Schema.Types.ObjectId, ref: "Hospital", default: null, index: true },
+  shiftStartTime: { type: String, required: true, match: /^(?:[01]\d|2[0-3]):[0-5]\d$/ },
+  signedInAt: { type: Date, required: true },
+}, options);
+receptionistAttendanceSchema.index({ receptionist: 1, createdAt: -1 });
+
 export const User = mongoose.models.User || model("User", userSchema);
 export const Patient = mongoose.models.Patient || model("Patient", patientSchema);
 export const Doctor = mongoose.models.Doctor || model("Doctor", doctorSchema);
 export const Hospital = mongoose.models.Hospital || model("Hospital", hospitalSchema);
 export const Department = mongoose.models.Department || model("Department", departmentSchema);
+export const Bed = mongoose.models.Bed || model("Bed", bedSchema);
 export const Specialization = mongoose.models.Specialization || model("Specialization", specializationSchema);
 export const Appointment = mongoose.models.Appointment || model("Appointment", appointmentSchema);
 export const ClinicQueue = mongoose.models.ClinicQueue || model("ClinicQueue", clinicQueueSchema);
@@ -366,3 +413,4 @@ export const FamilyMember = mongoose.models.FamilyMember || model("FamilyMember"
 export const EmergencyRequest = mongoose.models.EmergencyRequest || model("EmergencyRequest", emergencyRequestSchema);
 export const Ambulance = mongoose.models.Ambulance || model("Ambulance", ambulanceSchema);
 export const AuditLog = mongoose.models.AuditLog || model("AuditLog", auditLogSchema);
+export const ReceptionistAttendance = mongoose.models.ReceptionistAttendance || model("ReceptionistAttendance", receptionistAttendanceSchema);

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { api } from "../lib/api";
+import { api } from "../api/client";
 
 export default function Chatbot() {
   const [open, setOpen] = useState(false);

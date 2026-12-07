@@ -1,0 +1,44 @@
+import { z } from "zod";
+
+const credentials = z.object({
+  email: z.string().email().max(254).transform((value) => value.toLowerCase().trim()),
+  password: z.string().min(8).max(128),
+});
+export const loginSchema = z.object({
+  email: credentials.shape.email,
+  password: credentials.shape.password,
+  portalRole: z.enum(["patient", "doctor", "receptionist", "hospital_admin"]).optional(),
+  shiftStartTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Enter a valid shift start time.").optional(),
+}).strict().superRefine((value, context) => {
+  if (value.portalRole === "receptionist" && !value.shiftStartTime) {
+    context.addIssue({ code: "custom", path: ["shiftStartTime"], message: "Enter your shift start time." });
+  }
+  if (value.portalRole !== "receptionist" && value.shiftStartTime !== undefined) {
+    context.addIssue({ code: "custom", path: ["shiftStartTime"], message: "Shift start time is only used for receptionist sign-in." });
+  }
+});
+const phone = z.string().trim().min(7).max(30);
+export const patientRegistrationSchema = credentials.extend({
+  role: z.literal("patient"),
+  name: z.string().trim().min(2).max(80),
+  phone,
+  age: z.coerce.number().int().min(1).max(120),
+  gender: z.enum(["female", "male", "other", "prefer-not-to-say"]),
+}).strict();
+export const doctorRegistrationSchema = credentials.extend({
+  role: z.literal("doctor"),
+  name: z.string().trim().min(2).max(80),
+  phone,
+  speciality: z.string().trim().min(2).max(100),
+  degree: z.string().trim().min(2).max(120),
+  experience: z.string().trim().min(1).max(80),
+  fees: z.coerce.number().min(0).max(100000),
+  licenseNumber: z.string().trim().min(3).max(80),
+}).strict();
+export const registrationSchema = z.discriminatedUnion("role", [patientRegistrationSchema, doctorRegistrationSchema]);
+export const profileSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  phone: phone.optional(),
+  age: z.coerce.number().int().min(1).max(120).optional(),
+  gender: z.enum(["female", "male", "other", "prefer-not-to-say"]).optional(),
+}).strict().refine((value) => Object.keys(value).length > 0, "Provide at least one profile field to update.");

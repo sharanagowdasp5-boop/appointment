@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api } from "../lib/api";
-import { directionsUrl } from "../lib/geo";
+import { api } from "../api/client";
+import { useApp } from "../contexts/AppContext";
+import { directionsUrl } from "../services/geo";
+import { isAdminRole } from "../services/roleRouting";
 
 export default function Hospitals() {
+  const { user } = useApp();
+  const canEditHospitalContacts = isAdminRole(user?.role);
   const [searchParams] = useSearchParams();
   const [hospitals, setHospitals] = useState([]);
   const [search, setSearch] = useState(() => searchParams.get("q") || "");
@@ -42,7 +46,11 @@ export default function Hospitals() {
           {visibleHospitals.map((hospital) => {
             const hasCoordinates = Number.isFinite(hospital.location?.latitude) && Number.isFinite(hospital.location?.longitude);
             return <article className="patient-hospital-card" key={hospital._id}>
-              <div className="patient-hospital-card-art"><span>+</span><i /><i /></div>
+              <div className="patient-hospital-card-art">
+                {hospital.image
+                  ? <img className="patient-hospital-card-image" src={hospital.image} alt={`${hospital.name} hospital`} loading="lazy" />
+                  : <><span>+</span><i /><i /></>}
+              </div>
               <div className="patient-hospital-card-body">
                 <div className="patient-hospital-title"><span className="patient-hospital-symbol">⌂</span><div><h2>{hospital.name}</h2><p>{hospital.address?.city || "Location details not published"}{hospital.address?.region ? ` · ${hospital.address.region}` : ""}</p></div></div>
                 <div className="patient-hospital-tags">{hospital.hasEmergencyDepartment && <span className="hospital-emergency-tag">Emergency department</span>}{hospital.contactDetailsVerified && <span className="hospital-verified-tag">Verified contact</span>}</div>
@@ -53,6 +61,7 @@ export default function Hospitals() {
                 <div className="patient-hospital-actions">
                   <Link to={`/doctors?hospitalId=${encodeURIComponent(hospital._id)}`} className="button button-outline button-small">Find doctors</Link>
                   {hasCoordinates && <a className="button button-primary button-small" href={directionsUrl(hospital.location)} target="_blank" rel="noreferrer">Directions <span aria-hidden="true">↗</span></a>}
+                  {canEditHospitalContacts && <Link className="button button-outline button-small" to={`/admin?editHospitalContact=${encodeURIComponent(hospital._id)}#admin-settings`}>Edit public contact</Link>}
                 </div>
               </div>
             </article>;

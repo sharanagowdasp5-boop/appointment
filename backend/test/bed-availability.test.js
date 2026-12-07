@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bedInventoryInputSchema, buildBedAvailabilitySnapshot } from "../src/bed-availability.js";
+import { buildBedAvailabilitySnapshot } from "../src/services/bed-availability.js";
+import { bedInventoryInputSchema } from "../src/validators/bed-availability.js";
 
 const validInventory = {
   totalBeds: 100,

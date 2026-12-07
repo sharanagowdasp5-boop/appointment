@@ -1,4 +1,4 @@
-import { Doctor, Notification, Patient } from "./models.js";
+import { Doctor, Notification, Patient } from "../models/index.js";
 
 export function publishAvailabilityUpdate(io, doctorId, dates) {
   for (const date of new Set(dates.map((value) => new Date(value).toISOString().slice(0, 10)))) {

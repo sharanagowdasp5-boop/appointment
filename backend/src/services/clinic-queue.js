@@ -1,6 +1,6 @@
-import { Appointment, ClinicQueue, Doctor, Notification } from "./models.js";
-import { AppError } from "./middleware.js";
-import { isPastSlot } from "./time.js";
+import { Appointment, ClinicQueue, Doctor, Notification } from "../models/index.js";
+import { AppError } from "../middleware/index.js";
+import { isPastSlot } from "../helpers/time.js";
 
 const activeStatuses = ["confirmed", "checked-in", "in-consultation"];
 const tokenStatuses = ["pending", ...activeStatuses];
@@ -201,7 +201,7 @@ export async function notifyQueueApproachingPatients(appointments, io, date, tim
 export async function publishClinicQueueUpdate(doctorId, date, io, averageConsultationMinutes = 15, timeZone = "Asia/Kolkata") {
   const [snapshot, doctor] = await Promise.all([
     getQueueSnapshot(doctorId, date, averageConsultationMinutes),
-    Doctor.findById(doctorId).select("user"),
+    Doctor.findById(doctorId).select("user hospital"),
   ]);
   await notifyQueueApproachingPatients(snapshot.appointments, io, date, timeZone, snapshot.isPaused);
 
@@ -229,6 +229,16 @@ export async function publishClinicQueueUpdate(doctorId, date, io, averageConsul
     waitingCount: snapshot.waitingCount,
     scheduledCount: snapshot.scheduledCount,
   });
+  if (doctor?.hospital) {
+    io?.to(`hospital:${doctor.hospital.toString()}`).emit("queue:update", {
+      doctorId: doctorId.toString(),
+      date: snapshot.date,
+      isPaused: snapshot.isPaused,
+      currentServing: snapshot.currentServing,
+      waitingCount: snapshot.waitingCount,
+      scheduledCount: snapshot.scheduledCount,
+    });
+  }
   return doctorQueue;
 }
 

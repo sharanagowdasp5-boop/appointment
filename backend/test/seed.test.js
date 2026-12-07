@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 test("the development seed refuses to run in production", () => {
   const backendDirectory = fileURLToPath(new URL("..", import.meta.url));
-  const result = spawnSync(process.execPath, ["src/seed.js"], {
+  const result = spawnSync(process.execPath, ["src/scripts/seed.js"], {
     cwd: backendDirectory,
     env: { ...process.env, NODE_ENV: "production" },
     encoding: "utf8",

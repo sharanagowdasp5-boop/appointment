@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
-import { useApp } from "../Context/AppContext";
-import { api, formatDate, hospitalDate } from "../lib/api";
-import PatientCareHub from "../Components/PatientCareHub";
-import DoctorImage from "../Components/DoctorImage";
+import { QRCodeSVG } from "qrcode.react";
+import { useApp } from "../contexts/AppContext";
+import { api, formatDate, hospitalDate } from "../api/client";
+import { appointmentQrValue } from "../services/appointmentQr";
+import PatientCareHub from "../components/PatientCareHub";
+import DoctorImage from "../components/DoctorImage";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
 
 const activeStatuses = ["pending", "confirmed", "checked-in", "in-consultation"];
@@ -19,6 +21,15 @@ const statusLabels = {
 
 function formatStatus(status) {
   return statusLabels[status] || `${status.charAt(0).toUpperCase()}${status.slice(1)}`;
+}
+
+function queueWaitLabel(appointment, queue) {
+  if (appointment.status === "in-consultation") return "In consultation";
+  if (queue.isPaused) return "Paused";
+  if (appointment.status === "confirmed") {
+    return appointment.visitType === "online" ? "Waiting to be called" : "Check in to see estimate";
+  }
+  return queue.estimatedWaitMinutes === 0 ? "Almost your turn" : `About ${queue.estimatedWaitMinutes} min`;
 }
 
 function loadRazorpay() {
@@ -36,6 +47,21 @@ function csvCell(value) {
   let text = value == null ? "" : String(value);
   if (/^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
+}
+
+function whatsappBookingUrl(appointment, patientName) {
+  const lines = [
+    "MediBook appointment booking slip",
+    `Patient: ${appointment.patientDetails?.fullName || patientName || "Patient"}`,
+    `Doctor: ${appointment.doctor?.name || "Your clinician"}`,
+    `Hospital: ${appointment.hospital?.name || appointment.doctor?.hospital?.name || "MediBook Health"}`,
+    `Date: ${formatDate(appointment.date)}`,
+    `Time: ${appointment.slot} (hospital local time)`,
+    `Queue number: ${appointment.queueToken ? `#${appointment.queueToken}` : "Pending"}`,
+    `Status: ${formatStatus(appointment.status)}`,
+  ];
+  const phone = (appointment.patientDetails?.phone || "").replace(/\D/g, "");
+  return `https://wa.me/${phone || ""}?text=${encodeURIComponent(lines.join("\n"))}`;
 }
 
 export default function MyAppointment() {
@@ -60,6 +86,8 @@ export default function MyAppointment() {
   const [printDocument, setPrintDocument] = useState(null);
   const [onlinePaymentAvailable, setOnlinePaymentAvailable] = useState(false);
   const location = useLocation();
+  const bookingConfirmation = location.state?.bookingConfirmation;
+  const whatsappDeliveryStatus = location.state?.whatsappDelivery?.status;
   const upcomingAppointments = appointments.filter((item) => activeStatuses.includes(item.status));
   const historyAppointments = appointments.filter((item) => !activeStatuses.includes(item.status));
   const viewAppointments = appointmentView === "upcoming"
@@ -213,8 +241,12 @@ export default function MyAppointment() {
         theme: { color: "#177b72" },
         handler: async (response) => {
           try {
-            await api("/payments/verify", { method: "POST", body: JSON.stringify({ appointmentId: appointment._id, ...response }) });
-            setNotice("Payment received. Your appointment is paid.");
+            const { payment } = await api("/payments/verify", { method: "POST", body: JSON.stringify({ appointmentId: appointment._id, ...response }) });
+            const receiptDetails = [
+              payment?.transactionId && `Transaction ID: ${payment.transactionId}`,
+              payment?.receiptNumber && `Receipt: ${payment.receiptNumber}`,
+            ].filter(Boolean).join(" · ");
+            setNotice(`Payment received. Your appointment is paid.${receiptDetails ? ` ${receiptDetails}.` : ""}`);
             await refresh();
           } catch (requestError) {
             setError(requestError.message);
@@ -304,6 +336,38 @@ export default function MyAppointment() {
     <div className="appointments-page">
       <div className="page-intro appointment-intro appointment-page-intro"><div><span className="eyebrow">YOUR HEALTH, ORGANIZED</span><h1>My appointments</h1><p>Keep track of upcoming visits and your care history.</p></div><Link className="button button-primary book-visit-cta" to="/doctors">Book an appointment <span className="button-arrow" aria-hidden="true">→</span></Link></div>
       {notice && <div className="success-banner" role="status"><span>✓</span>{notice}<button onClick={() => setNotice("")} aria-label="Dismiss">×</button></div>}
+      {bookingConfirmation && <section className="booking-confirmation-slip" aria-label="Appointment booking slip">
+        <div className="booking-confirmation-heading">
+          <div><span className="eyebrow">BOOKING RECEIVED</span><h2>Your appointment slip</h2><p>Keep these details for your visit. Your request is awaiting the doctor's response.</p></div>
+          <span className="booking-confirmation-token"><small>QUEUE NUMBER</small><strong>{bookingConfirmation.queueToken ? `#${bookingConfirmation.queueToken}` : "Pending"}</strong></span>
+        </div>
+        <div className="booking-confirmation-details">
+          <span><small>DOCTOR</small><strong>{bookingConfirmation.doctor?.name || "Your clinician"}</strong></span>
+          <span><small>HOSPITAL</small><strong>{bookingConfirmation.hospital?.name || bookingConfirmation.doctor?.hospital?.name || "MediBook Health"}</strong></span>
+          <span><small>DATE</small><strong>{formatDate(bookingConfirmation.date)}</strong></span>
+          <span><small>TIME · HOSPITAL LOCAL</small><strong>{bookingConfirmation.slot}</strong></span>
+        </div>
+        {bookingConfirmation._id && bookingConfirmation.status === "confirmed" && bookingConfirmation.visitType !== "online" && <div className="appointment-qr-card booking-confirmation-qr">
+          <QRCodeSVG value={appointmentQrValue(bookingConfirmation._id)} size={132} title="Appointment check-in QR code" />
+          <span><strong>Arrival QR code</strong><small>Show this code at the hospital reception desk.</small></span>
+        </div>}
+        <p className={`booking-whatsapp-status booking-whatsapp-status-${whatsappDeliveryStatus || "unknown"}`} role={["failed", "not-configured"].includes(whatsappDeliveryStatus) ? "alert" : "status"}>
+          {whatsappDeliveryStatus === "sent"
+            ? "Your booking slip was sent to your WhatsApp number."
+            : whatsappDeliveryStatus === "failed"
+              ? "Your appointment is booked, but WhatsApp could not deliver the slip."
+              : whatsappDeliveryStatus === "not-configured"
+                ? "Your appointment is booked, but automatic WhatsApp delivery is not configured."
+                : whatsappDeliveryStatus === "not-requested"
+                  ? "Automatic WhatsApp delivery was not requested."
+                  : "WhatsApp delivery status is unavailable."}
+        </p>
+        <div className="booking-confirmation-actions">
+          {whatsappDeliveryStatus !== "sent" && <a className="button button-primary button-small" href={whatsappBookingUrl(bookingConfirmation, user?.name)} target="_blank" rel="noreferrer">Share on WhatsApp</a>}
+          <button type="button" className="button button-outline button-small" onClick={() => printConfirmation(bookingConfirmation)}>Print / Save slip</button>
+          <small>WhatsApp opens with the slip prefilled. Choose a chat and tap Send.</small>
+        </div>
+      </section>}
       {error && <div className="inline-error error-banner" role="alert">{error}</div>}
       <div className="appointment-summary"><div><span className="summary-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5" /><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h3M8 16.5h5" /></svg></span><span><strong>{upcomingAppointments.length}</strong><small>Upcoming visits</small></span></div><div><span className="summary-icon mint-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7" /></svg></span><span><strong>{historyAppointments.filter((item) => item.status === "completed").length}</strong><small>Completed visits</small></span></div><span className="summary-privacy">Your health information is private</span></div>
       <div className="appointment-list-tools">
@@ -344,7 +408,7 @@ export default function MyAppointment() {
                       : <div className="patient-live-queue-stats">
                         <span><small>Now serving</small><strong>{queueSnapshots[appointment._id].currentServing?.queueToken ? `#${queueSnapshots[appointment._id].currentServing.queueToken}` : "Not started"}</strong></span>
                         <span><small>Patients ahead</small><strong>{queueSnapshots[appointment._id].patientsAhead}</strong></span>
-                        <span><small>Estimated wait</small><strong>{appointment.status === "in-consultation" ? "In consultation" : queueSnapshots[appointment._id].isPaused ? "Paused" : queueSnapshots[appointment._id].estimatedWaitMinutes === 0 ? "Almost your turn" : `About ${queueSnapshots[appointment._id].estimatedWaitMinutes} min`}</strong></span>
+                        <span><small>Estimated wait</small><strong>{queueWaitLabel(appointment, queueSnapshots[appointment._id])}</strong></span>
                       </div>}
                     <p>Wait times are estimates based on the current queue and average consultation duration.</p>
                   </section>
@@ -368,6 +432,13 @@ export default function MyAppointment() {
                     {appointment.patientDetails?.location && <span><small>Shared location</small><strong>{appointment.patientDetails.location.latitude.toFixed(5)}, {appointment.patientDetails.location.longitude.toFixed(5)}</strong></span>}
                   </div>
                 </details>
+                {["confirmed", "checked-in"].includes(appointment.status) && appointment.visitType !== "online" && <details className="appointment-qr-card">
+                  <summary>Show arrival QR code</summary>
+                  <div className="appointment-qr-content">
+                    <QRCodeSVG value={appointmentQrValue(appointment._id)} size={152} title="Appointment check-in QR code" />
+                    <p>Show this code at the hospital reception desk to verify your appointment.</p>
+                  </div>
+                </details>}
                 <div className="appointment-actions">
                   {canManage && <>
                     <button type="button" className="button button-outline button-small" onClick={() => startReschedule(appointment)}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5" /><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h3" /></svg>Reschedule</button>
@@ -418,9 +489,14 @@ export default function MyAppointment() {
           <p>Doctor: <strong>{printDocument.appointment.doctor?.name || "Your clinician"}</strong>{printDocument.appointment.doctor?.speciality ? ` · ${printDocument.appointment.doctor.speciality}` : ""}</p>
           <p>Hospital: <strong>{printDocument.appointment.hospital?.name || printDocument.appointment.doctor?.hospital?.name || "MediBook Health"}</strong></p>
           <p>Date & time: <strong>{formatDate(printDocument.appointment.date)} · {printDocument.appointment.slot}</strong></p>
+          <p>Queue number: <strong>{printDocument.appointment.queueToken ? `#${printDocument.appointment.queueToken}` : "Pending"}</strong></p>
           <p>Status: <strong>{formatStatus(printDocument.appointment.status)}</strong></p>
           <p>Payment method: <strong>{printDocument.appointment.paymentMethod === "cash-at-hospital" ? "Cash at Hospital" : "Razorpay"}</strong></p>
           <p>Payment status: <strong>{printDocument.appointment.paymentStatus || "unpaid"}</strong></p>
+          {printDocument.appointment.status === "confirmed" && printDocument.appointment.visitType !== "online" && <div className="appointment-print-qr">
+            <QRCodeSVG value={appointmentQrValue(printDocument.appointment._id)} size={150} title="Appointment check-in QR code" />
+            <p>Show this QR code at the hospital reception desk.</p>
+          </div>}
         </> : <>
           <div className="appointment-print-brand">MediBook Care</div>
           <h1>Payment receipt</h1>
@@ -431,6 +507,7 @@ export default function MyAppointment() {
           <p>Appointment: <strong>{printDocument.receipt.appointment?.date ? `${formatDate(printDocument.receipt.appointment.date)} · ${printDocument.receipt.appointment.slot || ""}` : "—"}</strong></p>
           <p>Paid on: <strong>{printDocument.receipt.paidAt ? new Date(printDocument.receipt.paidAt).toLocaleString() : "—"}</strong></p>
           <p>Payment method: <strong>{printDocument.receipt.method === "cash-at-hospital" ? "Cash at Hospital" : "Razorpay"}</strong></p>
+          {printDocument.receipt.transactionId && <p>Transaction ID: <strong>{printDocument.receipt.transactionId}</strong></p>}
           <div className="appointment-print-total"><span>Total received</span><strong>₹{Number(printDocument.receipt.amount).toLocaleString("en-IN")} {printDocument.receipt.currency}</strong></div>
         </>}
         <small>Save this document from the browser print dialog as a PDF.</small>

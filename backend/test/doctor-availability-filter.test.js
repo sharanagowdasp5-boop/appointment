@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
-import { Doctor, DoctorAvailability } from "../src/models.js";
-import { errorHandler } from "../src/middleware.js";
+import { Doctor, DoctorAvailability } from "../src/models/index.js";
+import { errorHandler } from "../src/middleware/index.js";
 import doctorsRouter from "../src/routes/doctors.js";
-import { hospitalClock } from "../src/time.js";
+import { hospitalClock } from "../src/helpers/time.js";
 
 test("doctor directory availability filter only returns doctors with open future slots", async (context) => {
   const doctors = [

@@ -1,12 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { useApp } from "../Context/AppContext";
-import { api, hospitalDate } from "../lib/api";
-import { formatDoctorExperience } from "../lib/formatDoctorExperience";
-import { approximateTravelMinutes, directionsUrl, distanceInKilometers, getBrowserLocation, reverseGeocodeOpenStreetMap, searchOpenStreetMap } from "../lib/geo";
-import DoctorImage from "../Components/DoctorImage";
+import { useApp } from "../contexts/AppContext";
+import { api, hospitalDate } from "../api/client";
+import { formatDoctorExperience } from "../services/formatDoctorExperience";
+import { approximateTravelMinutes, directionsUrl, distanceInKilometers, getBrowserLocation, reverseGeocodeOpenStreetMap, searchOpenStreetMap } from "../services/geo";
+import DoctorImage from "../components/DoctorImage";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
-const LocationMap = lazy(() => import("../Components/LocationMap.jsx"));
+const LocationMap = lazy(() => import("../components/LocationMap.jsx"));
 
 function getDays(timeZone) {
   return Array.from({ length: 7 }, (_, index) => hospitalDate(index, timeZone));
@@ -44,6 +44,7 @@ export default function Appointment() {
   const [alternativeSlots, setAlternativeSlots] = useState([]);
   const [sharingLocation, setSharingLocation] = useState(false);
   const [patientProfile, setPatientProfile] = useState({ name: "", phone: "", email: "", age: "" });
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [addressDraft, setAddressDraft] = useState(emptyAddress);
   const [selectedAddressId, setSelectedAddressId] = useState("");
@@ -289,6 +290,7 @@ export default function Appointment() {
       const patientDetails = {
         fullName: addressDraft.fullName.trim(),
         phone: addressDraft.phone.trim(),
+        whatsappConsent,
         email: patientProfile.email.trim(),
         age: Number(patientProfile.age),
         addressType: addressDraft.addressType,
@@ -307,7 +309,7 @@ export default function Appointment() {
         });
         setSavedAddresses(addressResult.addresses || []);
       }
-      await api("/appointments", {
+      const { appointment, whatsappDelivery } = await api("/appointments", {
         method: "POST",
         body: JSON.stringify({
           doctorId: docId,
@@ -318,7 +320,7 @@ export default function Appointment() {
           patientDetails,
         }),
       });
-      navigate("/my-appointment", { state: { booked: true, paymentMethod } });
+      navigate("/my-appointment", { state: { booked: true, paymentMethod, bookingConfirmation: appointment, whatsappDelivery } });
     } catch (requestError) {
       setError(requestError.message);
       setAlternativeSlots(requestError.details?.alternatives || []);
@@ -430,10 +432,11 @@ export default function Appointment() {
               <div><h3>Patient information</h3><p>Used for this appointment and shared only with the care team.</p></div>
               <div className="booking-form-grid">
                 <label>Full name<input value={addressDraft.fullName} onChange={(event) => setAddressDraft({ ...addressDraft, fullName: event.target.value })} autoComplete="name" minLength="2" maxLength="80" required /></label>
-                <label>Mobile number<input type="tel" value={addressDraft.phone} onChange={(event) => setAddressDraft({ ...addressDraft, phone: event.target.value })} autoComplete="tel" minLength="7" maxLength="30" required /></label>
+                <label>Mobile number<input type="tel" value={addressDraft.phone} onChange={(event) => setAddressDraft({ ...addressDraft, phone: event.target.value })} autoComplete="tel" minLength="7" maxLength="30" pattern={whatsappConsent ? "\\+[1-9]\\d{7,14}" : undefined} title="For WhatsApp delivery, use international format such as +919876543210." placeholder="+919876543210" required /></label>
                 <label>Email address<input type="email" value={patientProfile.email} readOnly required /></label>
                 <label>Age<input type="number" value={patientProfile.age} onChange={(event) => setPatientProfile({ ...patientProfile, age: event.target.value })} min="1" max="120" required /></label>
               </div>
+              <label className="booking-consent booking-whatsapp-consent"><input type="checkbox" checked={whatsappConsent} onChange={(event) => setWhatsappConsent(event.target.checked)} />Send my booking slip to this number on WhatsApp. Use international phone format (for example, +919876543210).</label>
             </div>
             <div className="booking-form-section">
               <div className="booking-address-heading"><div><h3>Appointment address</h3><p>Select a saved address or enter where the care team can reach you.</p></div>{savedAddresses.length > 0 && <label className="booking-saved-address-select">Saved addresses<select value={selectedAddressId} onChange={(event) => selectAddress(event.target.value)}><option value="">Enter a new address</option>{savedAddresses.map((address) => <option value={address._id} key={address._id}>{address.addressType} · {address.city}{address.isDefault ? " · Default" : ""}</option>)}</select></label>}</div>
@@ -461,7 +464,7 @@ export default function Appointment() {
               <div className="booking-payment-options">
                 <label className={`booking-payment-option${paymentMethod === "razorpay" ? " selected" : ""}`}>
                   <input type="radio" name="paymentMethod" value="razorpay" checked={paymentMethod === "razorpay"} disabled={!paymentMethods.razorpay} onChange={() => setPaymentMethod("razorpay")} />
-                  <span><strong>Online payment · Razorpay</strong><small>{paymentMethods.razorpay ? "UPI, cards, net banking, and supported wallets." : "Online checkout is not configured by the hospital yet."}</small></span>
+                  <span><strong>Online payment · Razorpay</strong><small>{paymentMethods.razorpay ? "UPI, cards, net banking, and supported wallets." : "Contact the hospital to enable online payments."}</small></span>
                 </label>
                 <label className={`booking-payment-option${paymentMethod === "cash-at-hospital" ? " selected" : ""}`}>
                   <input type="radio" name="paymentMethod" value="cash-at-hospital" checked={paymentMethod === "cash-at-hospital"} disabled={!paymentMethods.cashAtHospital} onChange={() => setPaymentMethod("cash-at-hospital")} />

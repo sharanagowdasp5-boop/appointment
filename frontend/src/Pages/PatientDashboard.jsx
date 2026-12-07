@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useApp } from "../Context/AppContext";
-import DoctorImage from "../Components/DoctorImage";
+import { useApp } from "../contexts/AppContext";
+import DoctorImage from "../components/DoctorImage";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
-import { api, formatDate, hospitalDate } from "../lib/api";
+import { api, formatDate, hospitalDate } from "../api/client";
 
 const activeStatuses = new Set(["pending", "confirmed", "checked-in", "in-consultation"]);
 

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { Appointment, Doctor, User } from "../src/models.js";
-import { errorHandler } from "../src/middleware.js";
+import { Appointment, Doctor, User } from "../src/models/index.js";
+import { errorHandler } from "../src/middleware/index.js";
 import appointmentsRouter from "../src/routes/appointments.js";
 
 test("doctor cancellation requires a reason and both appointment actions are doctor-scoped", async (context) => {

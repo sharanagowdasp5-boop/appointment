@@ -10,8 +10,8 @@ import {
   MedicalRecord,
   Patient,
   User,
-} from "../src/models.js";
-import { errorHandler } from "../src/middleware.js";
+} from "../src/models/index.js";
+import { errorHandler } from "../src/middleware/index.js";
 import appointmentsRouter from "../src/routes/appointments.js";
 import medicalRecordsRouter from "../src/routes/records.js";
 import { adminRouter } from "../src/routes/management.js";

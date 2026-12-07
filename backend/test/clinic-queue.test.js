@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { Appointment, ClinicQueue, Doctor, Patient, User } from "../src/models.js";
-import { errorHandler } from "../src/middleware.js";
+import { Appointment, ClinicQueue, Doctor, Patient, User } from "../src/models/index.js";
+import { errorHandler } from "../src/middleware/index.js";
 import appointmentsRouter from "../src/routes/appointments.js";
-import { allocateQueueToken, buildQueueSnapshot } from "../src/clinic-queue.js";
-import { hospitalClock } from "../src/time.js";
+import { allocateQueueToken, buildQueueSnapshot } from "../src/services/clinic-queue.js";
+import { hospitalClock } from "../src/helpers/time.js";
 
 test("queue tokens remain unique when concurrent daily-counter upserts race", async (context) => {
   const doctorId = "507f1f77bcf86cd799439011";

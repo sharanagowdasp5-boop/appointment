@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "../lib/api";
-import { directionsUrl } from "../lib/geo";
+import { Link } from "react-router-dom";
+import { api } from "../api/client";
+import { useApp } from "../contexts/AppContext";
+import { directionsUrl } from "../services/geo";
+import { isAdminRole } from "../services/roleRouting";
 
 export default function Contact() {
+  const { user } = useApp();
+  const canEditHospitalContacts = isAdminRole(user?.role);
   const [hospitals, setHospitals] = useState([]);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
@@ -39,7 +44,7 @@ export default function Contact() {
       {visibleHospitals.length ? <div className="contact-card">{visibleHospitals.map((hospital) => {
         const address = [hospital.address?.line1, hospital.address?.line2, hospital.address?.city, hospital.address?.region, hospital.address?.postalCode, hospital.address?.country].filter(Boolean).join(", ");
         const hasCoordinates = Number.isFinite(hospital.location?.latitude) && Number.isFinite(hospital.location?.longitude);
-        return <div key={hospital._id}><strong>{hospital.name}</strong>{address && <p>{address}</p>}{hospital.phone && <p><a className="text-link" href={`tel:${hospital.phone}`}>{hospital.phone} →</a></p>}{hospital.emergencyPhone && <p>Emergency: <a className="text-link" href={`tel:${hospital.emergencyPhone}`}>{hospital.emergencyPhone} →</a></p>}{hospital.email && <p><a className="text-link" href={`mailto:${hospital.email}`}>{hospital.email} →</a></p>}{hospital.workingHours && <p>Working hours: {hospital.workingHours}</p>}{hasCoordinates && <a className="button button-outline button-small" href={directionsUrl(hospital.location)} target="_blank" rel="noreferrer">Get directions</a>}</div>;
+        return <div key={hospital._id}><strong>{hospital.name}</strong>{address && <p>{address}</p>}{hospital.phone && <p><a className="text-link" href={`tel:${hospital.phone}`}>{hospital.phone} →</a></p>}{hospital.emergencyPhone && <p>Emergency: <a className="text-link" href={`tel:${hospital.emergencyPhone}`}>{hospital.emergencyPhone} →</a></p>}{hospital.email && <p><a className="text-link" href={`mailto:${hospital.email}`}>{hospital.email} →</a></p>}{hospital.workingHours && <p>Working hours: {hospital.workingHours}</p>}{hasCoordinates && <a className="button button-outline button-small" href={directionsUrl(hospital.location)} target="_blank" rel="noreferrer">Get directions</a>}{canEditHospitalContacts && <p><Link className="button button-outline button-small" to={`/admin?editHospitalContact=${encodeURIComponent(hospital._id)}#admin-settings`}>Edit public contact</Link></p>}</div>;
       })}</div> : !loading && !error && !hospitals.length && <p className="muted-copy">Hospital contact information has not been published yet. Please check back later.</p>}
       {!loading && !visibleHospitals.length && hospitals.length > 0 && <div className="empty-state compact-empty"><strong>No published hospitals match</strong><p>Try another hospital name, city, or region.</p><button className="text-link" type="button" onClick={() => setQuery("")}>Clear search <span className="arrow-inline" aria-hidden="true">→</span></button></div>}
       <p className="contact-emergency">For urgent or emergency care, contact your local emergency services. Please don’t send private health information through the AI assistant.</p>

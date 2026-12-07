@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { useApp } from "../Context/AppContext";
+import { useApp } from "../contexts/AppContext";
 import LogoMark from "./LogoMark";
 
 const iconPaths = {
@@ -12,6 +12,7 @@ const iconPaths = {
   emergency: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="M12 8v8M8 12h8" /></>,
   patients: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></>,
   hospital: <><path d="M3 21h18M5 21V5l7-3v19M12 8h7v13M8 7h1M8 11h1M8 15h1M15 12h1M15 16h1" /></>,
+  beds: <><path d="M3 19V5m0 9h18v5M3 14h18m-14-4V8a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v2" /></>,
   nearby: <><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
   payments: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18m-13 5h4" /><path d="M12 7v1m0 8v1" /></>,
   assistant: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" /><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" /></>,
@@ -31,47 +32,73 @@ const iconPaths = {
 };
 
 const adminSidebarLinks = [
-  { target: "admin-overview", label: "Dashboard", icon: "dashboard" },
-  { target: "admin-patients", label: "Patients", icon: "patients" },
-  { target: "admin-locations", label: "Doctors & Hospitals", icon: "hospital" },
-  { target: "admin-appointments", label: "Appointments", icon: "appointments" },
-  { target: "admin-emergencies", label: "Emergency requests", icon: "emergency", emergency: true },
-  { target: "admin-analytics", label: "Reports & Analytics", icon: "analytics" },
-  { target: "admin-medical-records", label: "Medical-record storage", icon: "records" },
-  { target: "notifications", label: "Notifications", icon: "notifications" },
-  { target: "admin-beds", label: "Bed availability", icon: "hospital" },
-  { target: "admin-settings", label: "Hospital settings", icon: "settings" },
+  { to: "/admin/dashboard", label: "Dashboard", icon: "dashboard" },
+  { to: "/admin/doctors", label: "Doctors", icon: "doctors" },
+  { to: "/admin/staff", label: "Staff Management", icon: "patients" },
+  { to: "/admin/patients", label: "Patients", icon: "patients" },
+  { to: "/admin/departments", label: "Departments", icon: "hospital" },
+  { to: "/admin/appointments", label: "Appointments", icon: "appointments" },
+  { to: "/admin/schedules", label: "Doctor Schedules", icon: "calendar" },
+  { to: "/admin/queue", label: "Live Queue", icon: "calendar" },
+  { to: "/admin/beds", label: "Bed Management", icon: "beds" },
+  { to: "/admin/rooms", label: "Room Management", icon: "hospital" },
+  { to: "/admin/emergency", label: "Emergency Management", icon: "emergency", emergency: true },
+  { to: "/admin/ambulance", label: "Ambulance", icon: "nearby", emergency: true },
+  { to: "/admin/pharmacy", label: "Pharmacy", icon: "records" },
+  { to: "/admin/laboratory", label: "Laboratory", icon: "records" },
+  { to: "/admin/billing", label: "Billing", icon: "payments" },
+  { to: "/admin/payments", label: "Payments", icon: "payments" },
+  { to: "/admin/reports", label: "Reports", icon: "analytics" },
+  { to: "/admin/audit", label: "Audit Logs", icon: "records" },
+  { to: "/admin/notifications", label: "Notifications", icon: "notifications" },
+  { to: "/admin/settings", label: "Settings", icon: "settings" },
+];
+
+const receptionistSidebarLinks = [
+  { to: "/reception/dashboard", label: "Dashboard", mobileLabel: "Dashboard", icon: "dashboard", end: true },
+  { to: "/reception/register", label: "Patient Registration", mobileLabel: "Register", icon: "patients" },
+  { to: "/reception/patients", label: "Patient Directory", mobileLabel: "Patients", icon: "patients" },
+  { to: "/reception/book", label: "Book Appointment", mobileLabel: "Book", icon: "appointments" },
+  { to: "/reception/appointments", label: "Manage Appointments", mobileLabel: "Appointments", icon: "appointments" },
+  { to: "/reception/check-in", label: "Patient Check-in", mobileLabel: "Check-in", icon: "calendar" },
+  { to: "/reception/queue", label: "Live Queue", mobileLabel: "Queue", icon: "calendar" },
+  { to: "/reception/tokens", label: "Token Management", mobileLabel: "Tokens", icon: "records" },
+  { to: "/reception/billing", label: "Billing", mobileLabel: "Billing", icon: "payments" },
+  { to: "/reception/payments", label: "Payment Collection", mobileLabel: "Payments", icon: "payments" },
+  { to: "/reception/receipts", label: "Receipts", mobileLabel: "Receipts", icon: "records" },
+  { to: "/reception/emergency", label: "Emergency Registration", mobileLabel: "Emergency", icon: "emergency", emergency: true },
+  { to: "/reception/notifications", label: "Notifications", mobileLabel: "Alerts", icon: "notifications" },
 ];
 
 const doctorSidebarLinks = [
-  { to: "/dashboard#doctor-overview", target: "doctor-overview", label: "Dashboard", icon: "dashboard" },
-  { to: "/dashboard#doctor-appointments", target: "doctor-appointments", label: "Appointments", icon: "appointments", mobileLabel: "Appointments" },
-  { to: "/dashboard#doctor-patients", target: "doctor-patients", label: "My patients", icon: "patients", mobileLabel: "Patients" },
-  { to: "/dashboard#doctor-queue", target: "doctor-queue", label: "Patient queue", icon: "calendar", mobileLabel: "Queue" },
-  { to: "/dashboard#doctor-availability", target: "doctor-availability", label: "Schedule & availability", icon: "calendar", mobileLabel: "Schedule" },
-  { to: "/dashboard#doctor-prescriptions", target: "doctor-prescriptions", label: "Prescriptions", icon: "records" },
-  { to: "/dashboard#doctor-records", target: "doctor-records", label: "Medical records", icon: "records", mobileLabel: "Records" },
-  { to: "/dashboard#doctor-payments", target: "doctor-payments", label: "Earnings & payments", icon: "analytics", mobileLabel: "Earnings" },
-  { to: "/dashboard#doctor-reviews", target: "doctor-reviews", label: "Reviews & ratings", icon: "star", mobileLabel: "Reviews" },
-  { to: "/dashboard#notifications", target: "notifications", label: "Notifications", icon: "notifications" },
-  { to: "/profile", label: "My profile", icon: "profile" },
-  { to: "/profile#account-settings", label: "Settings", icon: "settings" },
+  { to: "/dashboard", label: "Dashboard", icon: "dashboard", end: true },
+  { to: "/doctor/profile", label: "My Profile", icon: "profile" },
+  { to: "/doctor/schedule", label: "My Schedule", icon: "calendar" },
+  { to: "/doctor/appointments", label: "Appointments", icon: "appointments", mobileLabel: "Appointments" },
+  { to: "/doctor/queue", label: "Patient Queue", icon: "calendar", mobileLabel: "Queue" },
+  { to: "/doctor/patients", label: "Patient Records", icon: "patients", mobileLabel: "Patients" },
+  { to: "/doctor/consultations", label: "Consultations", icon: "appointments" },
+  { to: "/doctor/prescriptions", label: "Prescriptions", icon: "records" },
+  { to: "/doctor/lab", label: "Laboratory Requests", icon: "records" },
+  { to: "/doctor/reports", label: "Medical Reports", icon: "records", mobileLabel: "Reports" },
+  { to: "/doctor/follow-ups", label: "Follow-ups", icon: "calendar" },
+  { to: "/doctor/emergency", label: "Emergency Cases", icon: "emergency", emergency: true },
+  { to: "/doctor/notifications", label: "Notifications", icon: "notifications" },
 ];
 
 const patientSidebarLinks = [
   { to: "/patient", label: "Dashboard", icon: "dashboard", end: true },
-  { to: "/doctors", label: "Find doctors", icon: "doctors", mobileLabel: "Doctors" },
-  { to: "/hospitals", label: "Find hospitals", icon: "hospital", mobileLabel: "Hospitals" },
-  { to: "/my-appointment", label: "My appointments", icon: "appointments", mobileLabel: "Appointments" },
-  { to: "/medical-records", label: "Medical records", icon: "records", mobileLabel: "Records" },
-  { to: "/prescriptions", label: "My prescriptions", icon: "records" },
-  { to: "/payments", label: "Payments & bills", icon: "payments" },
-  { to: "/my-appointment#nearby-care", label: "Nearby hospitals", icon: "nearby", anchor: true },
-  { to: "/emergency", label: "Emergency & ambulance", mobileLabel: "Emergency", icon: "emergency", emergency: true },
-  { to: "/assistant", label: "AI care assistant", icon: "assistant" },
-  { to: "/notifications", label: "Notifications", icon: "notifications" },
-  { to: "/profile#profile-details", label: "My profile", icon: "profile", anchor: true },
-  { to: "/profile#account-settings", label: "Settings", icon: "settings", anchor: true },
+  { to: "/patient/hospitals", label: "Find Hospitals", icon: "hospital", mobileLabel: "Hospitals" },
+  { to: "/patient/doctors", label: "Find Doctors", icon: "doctors", mobileLabel: "Doctors" },
+  { to: "/patient/departments", label: "Departments", icon: "hospital" },
+  { to: "/doctors", label: "Book Appointment", icon: "appointments", mobileLabel: "Book" },
+  { to: "/my-appointment", label: "My Appointments", icon: "appointments", mobileLabel: "Appointments" },
+  { to: "/my-appointment#nearby-care", label: "Token Tracking", icon: "nearby", anchor: true },
+  { to: "/patient/reports", label: "Medical Reports", icon: "records", mobileLabel: "Reports" },
+  { to: "/prescriptions", label: "Prescriptions", icon: "records" },
+  { to: "/payments", label: "Payment History", icon: "payments", mobileLabel: "Payments" },
+  { to: "/patient/notifications", label: "Notifications", icon: "notifications" },
+  { to: "/profile", label: "Profile", icon: "profile" },
 ];
 
 const doctorNavigationGroups = [
@@ -125,18 +152,25 @@ function NavigationLink({ item, mobile = false, onNavigate }) {
   return <NavLink to={item.to} end={item.end} onClick={onClick} className={({ isActive }) => className(isActive)}>{content}</NavLink>;
 }
 
-export default function Navbar() {
+export default function Navbar({
+  adminSidebarOpen = false,
+  onCloseAdminSidebar,
+}) {
   const { user, signOut } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
   const [doctorMenuOpen, setDoctorMenuOpen] = useState(false);
-  const isAdmin = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"].includes(user?.role);
+  const [adminSearch, setAdminSearch] = useState("");
+  const isReceptionist = user?.role === "receptionist";
+  const isAdmin = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
   const isDoctor = user?.role === "doctor";
   const isDoctorDashboard = isDoctor && location.pathname === "/dashboard";
   const isPatient = user?.role === "patient";
-  const portal = isAdmin
-    ? { variant: "admin", label: "Admin portal" }
+  const portal = isReceptionist
+    ? { variant: "admin", label: "Reception desk" }
+    : isAdmin
+      ? { variant: "admin", label: "Admin portal" }
     : isDoctor
       ? { variant: "doctor", label: "Doctor portal" }
       : user
@@ -147,11 +181,14 @@ export default function Navbar() {
   const doctorLink = { to: "/doctors", label: "Find a doctor", mobileLabel: "Doctors", icon: "doctors" };
   const appointmentLink = { to: "/my-appointment", label: "My appointments", mobileLabel: "Appointments", icon: "appointments" };
   const calendarLink = { to: "/calendar", label: "Calendar", icon: "calendar" };
-  const dashboardLink = isAdmin
-    ? { to: "/admin", label: "Admin dashboard", mobileLabel: "Dashboard", icon: "dashboard" }
+  const dashboardLink = isReceptionist
+    ? { to: "/reception", label: "Reception desk", mobileLabel: "Dashboard", icon: "dashboard", end: true }
+    : isAdmin
+      ? { to: "/admin", label: "Admin dashboard", mobileLabel: "Dashboard", icon: "dashboard" }
     : isDoctor
       ? { to: "/dashboard", label: "Dashboard", mobileLabel: "Dashboard", icon: "dashboard" }
       : { to: "/patient", label: "Dashboard", mobileLabel: "Dashboard", icon: "dashboard", end: true };
+  const bedManagementLink = { to: "/beds", label: "Bed management", mobileLabel: "Beds", icon: "beds" };
   const profileLink = { to: "/profile", label: "My profile", mobileLabel: "Profile", icon: "profile" };
   const emergencyLink = { to: "/emergency", label: "Emergency assistance", mobileLabel: "Emergency", icon: "emergency", emergency: true };
   const aboutLink = { to: "/about", label: "About MediBook", icon: "about" };
@@ -161,6 +198,7 @@ export default function Navbar() {
 
   const openAdminSection = (item) => {
     setMoreOpen(false);
+    onCloseAdminSidebar?.();
     const destination = `/admin#${item.target}`;
     if (location.pathname !== "/admin") {
       navigate(destination);
@@ -185,25 +223,32 @@ export default function Navbar() {
     });
   };
 
-  const primaryLinks = isAdmin
-    ? [dashboardLink, doctorLink]
+  const primaryLinks = isReceptionist
+    ? receptionistSidebarLinks
+    : isAdmin
+      ? [dashboardLink, doctorLink]
     : isDoctor
       ? [homeLink, dashboardLink]
       : isPatient
         ? [dashboardLink, doctorLink, appointmentLink, calendarLink]
         : [homeLink, doctorLink];
-  const mobileLinks = isAdmin
-    ? [dashboardLink, doctorLink, emergencyLink, profileLink]
+  const mobileLinks = isReceptionist
+    ? [...receptionistSidebarLinks.filter((item) => item.to !== "/beds"), profileLink]
+    : isAdmin
+      ? [dashboardLink, doctorLink, emergencyLink, profileLink]
     : isDoctor
       ? [doctorSidebarLinks[0], doctorSidebarLinks[1], doctorSidebarLinks[4], doctorSidebarLinks[10]]
       : isPatient
         ? [dashboardLink, doctorLink, appointmentLink, emergencyLink]
         : [homeLink, doctorLink, emergencyLink, loginLink];
-  const moreLinks = isPatient
+  const moreLinks = isReceptionist
+    ? [bedManagementLink, emergencyLink, aboutLink, contactLink]
+    : isPatient
     ? patientSidebarLinks.filter((item) => !mobileLinks.some((mobileItem) => mobileItem.to === item.to))
     : isDoctor
       ? [...doctorSidebarLinks.filter((item) => ![doctorSidebarLinks[0], doctorSidebarLinks[1], doctorSidebarLinks[4], doctorSidebarLinks[10]].includes(item)), aboutLink, contactLink]
     : [
+      ...(isAdmin ? [bedManagementLink] : []),
     ...(user && !mobileLinks.some((item) => item.to === profileLink.to) ? [profileLink] : []),
     ...(user?.role === "patient" ? [calendarLink] : []),
     aboutLink,
@@ -234,6 +279,51 @@ export default function Navbar() {
     navigate("/", { replace: true });
   };
 
+  if (!user) {
+    return (
+      <header className="public-navbar">
+        <div className="public-navbar-inner">
+          <Link className="public-brand" to="/" aria-label="MediBook Care home">
+            <LogoMark className="public-brand-mark" />
+            <span>medibook<small>care</small></span>
+          </Link>
+          <nav className="public-nav-links" aria-label="Main navigation">
+            <NavLink to="/" end>Home</NavLink>
+            <NavLink to="/about">About</NavLink>
+            <NavLink to="/doctors">Doctors</NavLink>
+            <NavLink to="/hospitals">Hospitals</NavLink>
+            <NavLink to="/contact">Contact</NavLink>
+            <NavLink className="public-emergency-link" to="/emergency">Emergency</NavLink>
+          </nav>
+          <div className="public-nav-actions">
+            <Link className="public-signin" to="/login">Sign in</Link>
+            <Link className="button button-primary public-book-link" to="/doctors">Book appointment</Link>
+            <button
+              type="button"
+              className="public-menu-toggle"
+              aria-label={moreOpen ? "Close navigation menu" : "Open navigation menu"}
+              aria-expanded={moreOpen}
+              aria-controls="public-mobile-menu"
+              onClick={() => setMoreOpen((open) => !open)}
+            >
+              <NavigationIcon name={moreOpen ? "close" : "menu"} />
+            </button>
+          </div>
+        </div>
+        <nav className={`public-mobile-menu${moreOpen ? " open" : ""}`} id="public-mobile-menu" aria-label="Mobile navigation" hidden={!moreOpen}>
+          <NavLink to="/" end>Home</NavLink>
+          <NavLink to="/about">About</NavLink>
+          <NavLink to="/doctors">Doctors</NavLink>
+          <NavLink to="/hospitals">Hospitals</NavLink>
+          <NavLink to="/contact">Contact</NavLink>
+          <NavLink className="public-emergency-link" to="/emergency">Emergency assistance</NavLink>
+          <Link to="/login">Sign in</Link>
+          <Link className="button button-primary" to="/doctors">Book appointment <span aria-hidden="true">→</span></Link>
+        </nav>
+      </header>
+    );
+  }
+
   return (
     <>
       {isDoctorDashboard && <button
@@ -252,34 +342,103 @@ export default function Navbar() {
         aria-label="Close doctor navigation"
         onClick={() => setDoctorMenuOpen(false)}
       />}
-      <aside id={isDoctorDashboard ? "doctor-sidebar" : undefined} className={`sidebar${isAdmin ? " sidebar-admin" : isDoctor ? ` sidebar-doctor${isDoctorDashboard && doctorMenuOpen ? " mobile-open" : ""}` : isPatient ? " sidebar-patient" : ""}`}>
-        {isAdmin ? (
+      {isAdmin && <header className="admin-top-navbar">
+        <Link className="admin-top-brand" to="/admin/dashboard" aria-label="MediBook admin dashboard">
+          <LogoMark className="admin-top-brand-mark" variant="admin" />
+          <span><strong>MediBook</strong><small>Admin portal</small></span>
+        </Link>
+        <nav className="admin-top-links" aria-label="Admin modules">
+          {adminSidebarLinks.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              className={`admin-top-link${location.pathname === item.to ? " active" : ""}`}
+              aria-current={location.pathname === item.to ? "page" : undefined}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+        <form className="admin-global-search" role="search" onSubmit={(event) => {
+          event.preventDefault();
+          const query = adminSearch.trim();
+          navigate(query ? `/admin/doctors?search=${encodeURIComponent(query)}` : "/admin/doctors");
+        }}>
+          <label>
+            <span className="sr-only">Search admin modules and doctors</span>
+            <input value={adminSearch} onChange={(event) => setAdminSearch(event.target.value)} placeholder="Search doctors, patients…" />
+          </label>
+          <button type="submit" aria-label="Search"><NavigationIcon name="nearby" /></button>
+        </form>
+        <button type="button" className="admin-top-signout" onClick={logout}>Sign out</button>
+      </header>}
+      {isAdmin && adminSidebarOpen && <button
+        type="button"
+        className="admin-sidebar-backdrop"
+        aria-label="Close admin navigation"
+        onClick={onCloseAdminSidebar}
+      />}
+      <aside
+        id={isAdmin ? "admin-sidebar" : isDoctorDashboard ? "doctor-sidebar" : undefined}
+        className={`sidebar${isReceptionist ? " sidebar-admin sidebar-receptionist" : isAdmin ? ` sidebar-admin sidebar-admin-responsive${adminSidebarOpen ? " sidebar-mobile-open" : ""}` : isDoctor ? ` sidebar-doctor${isDoctorDashboard && doctorMenuOpen ? " mobile-open" : ""}` : isPatient ? " sidebar-patient" : ""}`}
+      >
+        {isReceptionist ? (
+          <>
+            <div className="admin-sidebar-header">
+              <Link to="/reception" className="admin-sidebar-brand" aria-label="MediBook reception desk">
+                <LogoMark className="admin-sidebar-logo" variant="admin" />
+                <strong>MEDIBOOK RECEPTION</strong>
+              </Link>
+              <span className="admin-online-badge"><span />Active</span>
+            </div>
+            <nav className="sidebar-navigation admin-sidebar-navigation" aria-label="Reception navigation">
+              <span className="sidebar-label">RECEPTION MENU</span>
+              <div className="side-links">
+                {receptionistSidebarLinks.map((item) => <NavigationLink key={item.to} item={item} />)}
+              </div>
+            </nav>
+          </>
+        ) : isAdmin ? (
           <>
             <div className="admin-sidebar-header">
               <Link to="/admin" className="admin-sidebar-brand" aria-label="MediBook admin dashboard">
                 <LogoMark className="admin-sidebar-logo" variant="admin" />
                 <strong>MEDIBOOK ADMIN</strong>
               </Link>
-              <span className="admin-online-badge"><span />Active</span>
+              <span className="admin-online-badge" aria-label="Admin status: active" title="Admin status: active"><span />Active</span>
+              <button
+                type="button"
+                className="admin-sidebar-control admin-sidebar-close-control"
+                aria-label="Close admin navigation"
+                onClick={onCloseAdminSidebar}
+              >
+                <NavigationIcon name="close" className="side-icon" />
+              </button>
             </div>
             <nav className="sidebar-navigation admin-sidebar-navigation" aria-label="Admin navigation">
               <span className="sidebar-label">ADMIN MENU</span>
               <div className="side-links">
                 {adminSidebarLinks.filter((item) => user?.role !== "receptionist" || item.target !== "admin-medical-records").map((item) => {
-                  const active = location.pathname === "/admin" && activeAdminTarget === item.target;
+                  const active = item.to ? location.pathname === item.to : location.pathname === "/admin" && activeAdminTarget === item.target;
                   return (
                     <Link
-                      key={item.target}
-                      to={`/admin#${item.target}`}
+                      key={item.to || item.target}
+                      to={item.to || `/admin#${item.target}`}
                       className={`side-link admin-side-link${active ? " active" : ""}${item.emergency ? " admin-emergency-link" : ""}`}
                       aria-current={active ? "page" : undefined}
+                      title={item.label}
                       onClick={(event) => {
+                        if (item.to) {
+                          setMoreOpen(false);
+                          onCloseAdminSidebar?.();
+                          return;
+                        }
                         event.preventDefault();
                         openAdminSection(item);
                       }}
                     >
                       <NavigationIcon name={item.icon} className="side-icon" />
-                      <span>{item.label}</span>
+                      <span className="admin-side-link-label">{item.label}</span>
                     </Link>
                   );
                 })}
@@ -360,12 +519,12 @@ export default function Navbar() {
         <div className="sidebar-footer">
           {user ? (
             <>
-              <div className="sidebar-account">
+              <div className="sidebar-account" title={isAdmin ? user.name : undefined}>
                 <span className="sidebar-avatar">{(user.name || "M").slice(0, 1).toUpperCase()}</span>
                 <span><strong>{user.name || "MediBook user"}</strong><small>{portal.label}</small></span>
               </div>
-              <button type="button" className="side-link signout-link" onClick={logout}>
-                <NavigationIcon name="logout" className="side-icon" />Sign out
+              <button type="button" className="side-link signout-link" aria-label="Sign out" title="Sign out" onClick={logout}>
+                <NavigationIcon name="logout" className="side-icon" /><span className="admin-signout-label">Sign out</span>
               </button>
             </>
           ) : (

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { errorHandler, validate } from "../src/middleware.js";
+import { errorHandler, validate } from "../src/middleware/index.js";
 
 function invokeErrorHandler(error, nodeEnv) {
   const previousNodeEnv = process.env.NODE_ENV;

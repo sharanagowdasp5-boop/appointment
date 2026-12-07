@@ -1,16 +1,24 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router-dom";
-import { api, downloadFile, formatDate, hospitalDate } from "../lib/api";
-import { useApp } from "../Context/AppContext";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { api, downloadFile, formatDate, hospitalDate } from "../api/client";
+import { useApp } from "../contexts/AppContext";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
+import DepartmentManagement from "../components/DepartmentManagement.jsx";
 
-const AdminEmergencyPanel = lazy(() => import("../Components/AdminEmergencyPanel.jsx"));
+const AdminEmergencyPanel = lazy(() => import("../components/AdminEmergencyPanel.jsx"));
 
-const initialHospital = { name: "", phone: "", city: "", latitude: "", longitude: "", hasEmergencyDepartment: false };
+const initialHospital = {
+  name: "", phone: "", line1: "", city: "", region: "", postalCode: "",
+  hasEmergencyDepartment: false,
+};
+const validateHospitalImage = (file) => {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return "Choose a JPEG, PNG, or WebP hospital image.";
+  if (file.size > 5 * 1024 * 1024) return "Hospital images must be 5 MB or smaller.";
+  return "";
+};
 const emptyContactForm = {
   phone: "", emergencyPhone: "", hasEmergencyDepartment: false, email: "", workingHours: "",
   line1: "", line2: "", city: "", region: "", postalCode: "", country: "",
-  latitude: "", longitude: "",
   facebook: "", instagram: "", linkedin: "", contactDetailsVerified: false,
 };
 const bedInventoryFields = [
@@ -82,7 +90,9 @@ function BedInventoryEditor({ hospital, saving, busy, onSave }) {
 export default function StaffDashboard() {
   const { user } = useApp();
   const location = useLocation();
-  const isAdmin = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"].includes(user?.role);
+  const navigate = useNavigate();
+  const isAdmin = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
+  const canCreateHospitalAdmin = ["staff_admin", "admin", "super_admin"].includes(user?.role);
   const canManageMedicalRecords = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
   const canManageRefunds = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
   const [analytics, setAnalytics] = useState(null);
@@ -110,9 +120,10 @@ export default function StaffDashboard() {
   const [appointmentFilters, setAppointmentFilters] = useState({ search: "", status: "", from: "", to: "" });
   const [newsletterSubscriptions, setNewsletterSubscriptions] = useState([]);
   const [hospitalForm, setHospitalForm] = useState(initialHospital);
+  const [hospitalImageFile, setHospitalImageFile] = useState(null);
+  const [uploadingHospitalImage, setUploadingHospitalImage] = useState("");
   const [contactHospitalId, setContactHospitalId] = useState("");
   const [contactForm, setContactForm] = useState(emptyContactForm);
-  const [departmentForm, setDepartmentForm] = useState({ name: "", hospital: "" });
   const [specializationForm, setSpecializationForm] = useState({ name: "", description: "" });
   const [doctorForm, setDoctorForm] = useState({ name: "", speciality: "", fees: "", hospital: "", email: "", password: "" });
   const [doctorImageFile, setDoctorImageFile] = useState(null);
@@ -123,6 +134,11 @@ export default function StaffDashboard() {
   const [recordDraft, setRecordDraft] = useState({ recordType: "note", title: "", content: "" });
   const [savingRecordFor, setSavingRecordFor] = useState("");
   const [userQuery, setUserQuery] = useState("");
+  const [receptionistForm, setReceptionistForm] = useState({ name: "", email: "", phone: "", password: "", hospitalId: "" });
+  const [hospitalAdminForm, setHospitalAdminForm] = useState({ name: "", email: "", phone: "", password: "", hospitalId: "" });
+  const [creatingHospitalAdmin, setCreatingHospitalAdmin] = useState(false);
+  const [receptionistHospitalSelection, setReceptionistHospitalSelection] = useState({});
+  const [savingReceptionistId, setSavingReceptionistId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
@@ -154,7 +170,7 @@ export default function StaffDashboard() {
       setAppointments(upcoming || []);
       if (isAdmin) {
         const adminRequests = [
-          api("/admin/analytics"), api("/admin/hospitals"), api("/departments"), api("/admin/doctors"), api("/admin/users"), api("/admin/specializations"), api("/admin/newsletter"),
+          api("/admin/analytics"), api("/admin/hospitals"), api("/admin/departments"), api("/admin/doctors"), api("/admin/users"), api("/admin/specializations"), api("/admin/newsletter"),
           api("/admin/patients?page=1&pageSize=10"), api("/admin/appointments?page=1&pageSize=10"), api("/admin/payments?page=1&pageSize=25"), api("/admin/queues/live").catch((requestError) => ({ error: requestError.message, queues: [] })),
         ];
         if (canManageMedicalRecords) adminRequests.push(api("/admin/medical-records/overview"));
@@ -163,7 +179,12 @@ export default function StaffDashboard() {
         setHospitals(hospitalData.hospitals || []);
         setDepartments(departmentData.departments || []);
         setDoctors(doctorData.doctors || []);
-        setUsers(userData.users || []);
+        const accountList = userData.users || [];
+        setUsers(accountList);
+        setReceptionistHospitalSelection(Object.fromEntries(
+          accountList.filter((item) => item.role === "receptionist")
+            .map((item) => [item._id, item.hospital?._id || item.hospital || ""]),
+        ));
         setSpecializations(specializationData.specializations || []);
         setNewsletterSubscriptions(newsletterData.subscriptions || []);
         setPatients(patientData.patients || []);
@@ -239,6 +260,75 @@ export default function StaffDashboard() {
       setNotice(`${item.name}'s account is now ${item.isActive ? "deactivated" : "active"}.`);
       await refresh();
     } catch (requestError) { setError(requestError.message); }
+  };
+
+  const createReceptionist = async (event) => {
+    event.preventDefault();
+    setError("");
+    try {
+      await api("/admin/receptionists", {
+        method: "POST",
+        body: JSON.stringify({
+          name: receptionistForm.name,
+          email: receptionistForm.email,
+          ...(receptionistForm.phone.trim() ? { phone: receptionistForm.phone.trim() } : {}),
+          password: receptionistForm.password,
+          hospitalId: receptionistForm.hospitalId,
+        }),
+      });
+      setReceptionistForm({ name: "", email: "", phone: "", password: "", hospitalId: "" });
+      setNotice("Receptionist account created and assigned to its hospital.");
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  const createHospitalAdmin = async (event) => {
+    event.preventDefault();
+    setError("");
+    setCreatingHospitalAdmin(true);
+    try {
+      await api("/admin/hospital-admins", {
+        method: "POST",
+        body: JSON.stringify({
+          name: hospitalAdminForm.name,
+          email: hospitalAdminForm.email,
+          ...(hospitalAdminForm.phone.trim() ? { phone: hospitalAdminForm.phone.trim() } : {}),
+          password: hospitalAdminForm.password,
+          hospitalId: hospitalAdminForm.hospitalId,
+        }),
+      });
+      setHospitalAdminForm({ name: "", email: "", phone: "", password: "", hospitalId: "" });
+      setNotice("Hospital Admin account created and assigned to its hospital.");
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setCreatingHospitalAdmin(false);
+    }
+  };
+
+  const assignReceptionistHospital = async (item) => {
+    const hospitalId = receptionistHospitalSelection[item._id] || "";
+    if (!hospitalId) {
+      setError("Choose an active hospital before saving the receptionist assignment.");
+      return;
+    }
+    setError("");
+    setSavingReceptionistId(item._id);
+    try {
+      await api(`/admin/receptionists/${item._id}/hospital`, {
+        method: "PATCH",
+        body: JSON.stringify({ hospitalId }),
+      });
+      setNotice(`${item.name}'s receptionist access was assigned to a hospital.`);
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSavingReceptionistId("");
+    }
   };
 
   const loadPatients = async (page = 1, search = patientSearch) => {
@@ -415,36 +505,119 @@ export default function StaffDashboard() {
   }, [isAdmin, loadBedAvailability]);
 
   const chartBars = useMemo(() => (analytics?.demand?.daily || []).slice(-14), [analytics]);
+  const appointmentTrend = useMemo(() => {
+    const dailyCounts = new Map((analytics?.demand?.daily || []).map((item) => [item._id, item.appointments]));
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(today);
+      date.setUTCDate(today.getUTCDate() - 6 + index);
+      const key = date.toISOString().slice(0, 10);
+      return { date: key, appointments: dailyCounts.get(key) || 0 };
+    });
+  }, [analytics]);
+  const trendMax = Math.max(1, ...appointmentTrend.map((item) => item.appointments));
+  const trendPoints = appointmentTrend.map((item, index) => ({
+    ...item,
+    x: 48 + index * 91,
+    y: 164 - item.appointments / trendMax * 126,
+  }));
+  const trendLine = trendPoints.map((point) => `${point.x},${point.y}`).join(" ");
+  const trendArea = trendPoints.length
+    ? `M ${trendPoints[0].x} 164 L ${trendPoints.map((point) => `${point.x} ${point.y}`).join(" L ")} L ${trendPoints[trendPoints.length - 1].x} 164 Z`
+    : "";
+  const appointmentsInTrend = appointmentTrend.reduce((total, item) => total + item.appointments, 0);
+  const onlinePaid = Number(paymentSummary?.paidOnline ?? 0);
+  const cashPaid = Number(paymentSummary?.cashCollected ?? 0);
+  const totalCollected = onlinePaid + cashPaid;
+  const onlineShare = totalCollected ? onlinePaid / totalCollected * 100 : 0;
   const bedOccupancyPercentage = bedSnapshot?.summary.totalBeds
     ? Math.round(bedSnapshot.summary.occupiedBeds / bedSnapshot.summary.totalBeds * 100)
     : null;
   const visibleUsers = users.filter((item) => `${item.name} ${item.email} ${item.role}`.toLowerCase().includes(userQuery.trim().toLowerCase()));
   const visibleDoctors = [...doctors.filter((item) => item.approvalStatus === "pending"), ...doctors.filter((item) => item.approvalStatus !== "pending").slice(0, 8)];
 
-  const createHospital = async (event) => {
-    event.preventDefault();
-    if (Boolean(hospitalForm.latitude) !== Boolean(hospitalForm.longitude)) {
-      setError("Enter both hospital coordinates, or leave both blank.");
+  const uploadHospitalImage = async (hospitalId, file) => {
+    setUploadingHospitalImage(hospitalId);
+    try {
+      const upload = new FormData();
+      upload.append("image", file);
+      const { hospital } = await api(`/admin/hospitals/${hospitalId}/image`, { method: "POST", body: upload });
+      setHospitals((current) => [
+        ...current.filter((item) => item._id !== hospital._id),
+        hospital,
+      ].sort((first, second) => first.name.localeCompare(second.name)));
+      return hospital;
+    } finally {
+      setUploadingHospitalImage("");
+    }
+  };
+
+  const uploadHospitalProfileImage = async (hospitalId, event) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    const validationError = validateHospitalImage(file);
+    if (validationError) {
+      setError(validationError);
+      input.value = "";
       return;
     }
     setError("");
     try {
-      await api("/admin/hospitals", { method: "POST", body: JSON.stringify({
+      await uploadHospitalImage(hospitalId, file);
+      setNotice("Hospital image updated.");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      input.value = "";
+    }
+  };
+
+  const createHospital = async (event) => {
+    event.preventDefault();
+    const imageValidationError = hospitalImageFile ? validateHospitalImage(hospitalImageFile) : "";
+    if (imageValidationError) {
+      setError(imageValidationError);
+      return;
+    }
+    setError("");
+    let imageUploadError;
+    try {
+      const { hospital: createdHospital } = await api("/admin/hospitals", { method: "POST", body: JSON.stringify({
         name: hospitalForm.name,
         phone: hospitalForm.phone,
         hasEmergencyDepartment: hospitalForm.hasEmergencyDepartment,
-        address: { city: hospitalForm.city },
-        ...(hospitalForm.latitude && hospitalForm.longitude
-          ? { location: { latitude: Number(hospitalForm.latitude), longitude: Number(hospitalForm.longitude) } }
-          : {}),
+        address: {
+          line1: hospitalForm.line1,
+          city: hospitalForm.city,
+          region: hospitalForm.region,
+          postalCode: hospitalForm.postalCode,
+        },
       }) });
+      setHospitals((current) => [
+        ...current.filter((item) => item._id !== createdHospital._id),
+        createdHospital,
+      ].sort((first, second) => first.name.localeCompare(second.name)));
+      if (hospitalImageFile) {
+        try {
+          await uploadHospitalImage(createdHospital._id, hospitalImageFile);
+        } catch (requestError) {
+          imageUploadError = requestError;
+        }
+      }
       setHospitalForm(initialHospital);
+      setHospitalImageFile(null);
       setNotice("Hospital added.");
       await refresh();
+      if (imageUploadError) {
+        setNotice("Hospital added, but its image could not be uploaded.");
+        setError(imageUploadError.message);
+      }
     } catch (requestError) { setError(requestError.message); }
   };
 
-  const selectContactHospital = (hospitalId) => {
+  const selectContactHospital = useCallback((hospitalId) => {
     setContactHospitalId(hospitalId);
     const hospital = hospitals.find((item) => item._id === hospitalId);
     if (!hospital) {
@@ -463,22 +636,28 @@ export default function StaffDashboard() {
       region: hospital.address?.region || "",
       postalCode: hospital.address?.postalCode || "",
       country: hospital.address?.country || "",
-      latitude: hospital.location?.latitude ?? "",
-      longitude: hospital.location?.longitude ?? "",
       facebook: hospital.socialLinks?.facebook || "",
       instagram: hospital.socialLinks?.instagram || "",
       linkedin: hospital.socialLinks?.linkedin || "",
       contactDetailsVerified: Boolean(hospital.contactDetailsVerified),
     });
+  }, [hospitals]);
+
+  const openHospitalContactSettings = (hospitalId) => {
+    selectContactHospital(hospitalId);
+    document.getElementById("admin-settings")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  useEffect(() => {
+    const hospitalId = new URLSearchParams(location.search).get("editHospitalContact");
+    if (location.pathname !== "/admin" || !hospitalId || !hospitals.some((item) => item._id === hospitalId)) return;
+    selectContactHospital(hospitalId);
+    navigate("/admin#admin-settings", { replace: true });
+  }, [hospitals, location.pathname, location.search, navigate, selectContactHospital]);
 
   const updateHospitalContact = async (event) => {
     event.preventDefault();
     if (!contactHospitalId) return;
-    if (Boolean(contactForm.latitude) !== Boolean(contactForm.longitude)) {
-      setError("Enter both hospital coordinates, or leave both blank.");
-      return;
-    }
     setError("");
     try {
       const { hospital } = await api(`/admin/hospitals/${contactHospitalId}`, {
@@ -502,25 +681,11 @@ export default function StaffDashboard() {
             instagram: contactForm.instagram,
             linkedin: contactForm.linkedin,
           },
-          location: contactForm.latitude && contactForm.longitude
-            ? { latitude: Number(contactForm.latitude), longitude: Number(contactForm.longitude) }
-            : undefined,
           contactDetailsVerified: contactForm.contactDetailsVerified,
         }),
       });
       setHospitals((current) => current.map((item) => item._id === hospital._id ? hospital : item));
       setNotice(contactForm.contactDetailsVerified ? "Verified hospital contact details published." : "Hospital contact settings saved and hidden from public pages.");
-    } catch (requestError) { setError(requestError.message); }
-  };
-
-  const createDepartment = async (event) => {
-    event.preventDefault();
-    setError("");
-    try {
-      await api("/admin/departments", { method: "POST", body: JSON.stringify(departmentForm) });
-      setDepartmentForm({ name: "", hospital: "" });
-      setNotice("Department added.");
-      await refresh();
     } catch (requestError) { setError(requestError.message); }
   };
 
@@ -565,11 +730,15 @@ export default function StaffDashboard() {
         ...(email && password ? { email, password } : {}),
       };
       const { doctor: createdDoctor } = await api("/admin/doctors", { method: "POST", body: JSON.stringify(payload) });
+      let savedDoctor = createdDoctor;
+      setDoctors((current) => [createdDoctor, ...current.filter((item) => item._id !== createdDoctor._id)]);
       if (doctorImageFile) {
         try {
           const upload = new FormData();
           upload.append("image", doctorImageFile);
-          await api(`/admin/doctors/${createdDoctor._id}/image`, { method: "POST", body: upload });
+          const { doctor: updatedDoctor } = await api(`/admin/doctors/${createdDoctor._id}/image`, { method: "POST", body: upload });
+          savedDoctor = updatedDoctor;
+          setDoctors((current) => current.map((item) => item._id === updatedDoctor._id ? updatedDoctor : item));
         } catch (requestError) {
           imageUploadError = requestError;
         }
@@ -577,6 +746,7 @@ export default function StaffDashboard() {
       setDoctorForm({ name: "", speciality: "", fees: "", hospital: "", email: "", password: "" });
       setDoctorImageFile(null);
       await refresh();
+      setDoctors((current) => [savedDoctor, ...current.filter((item) => item._id !== savedDoctor._id)]);
       if (imageUploadError) {
         setNotice("Doctor profile was created, but its image could not be uploaded.");
         setError(imageUploadError.message);
@@ -649,8 +819,18 @@ export default function StaffDashboard() {
 
   if (loading) return <div className="loading-line page-loading">Preparing your dashboard…</div>;
   return (
-    <div className="staff-page">
-      <div className="page-intro"><span className="eyebrow">{isAdmin ? "HOSPITAL OPERATIONS" : "CLINICIAN PORTAL"}</span><h1>{isAdmin ? "Admin dashboard" : `Welcome, ${doctor?.name || user?.name}`}</h1><p>{isAdmin ? "A clear view of appointments, care teams, and patient demand." : "Review your schedule and manage your appointment availability."}</p></div>
+    <div className={isAdmin ? "staff-page admin-dashboard-page" : "staff-page"}>
+      {isAdmin ? <section className="admin-dashboard-banner">
+        <div>
+          <span className="admin-dashboard-eyebrow">HOSPITAL OPERATIONS</span>
+          <h1>Welcome back, {user?.name || "Admin"}</h1>
+          <p>Manage hospital activity, care teams, appointments, and payments.</p>
+        </div>
+        <div className="admin-dashboard-banner-actions">
+          <span>{new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</span>
+          <button type="button" onClick={exportAdminAppointments}>Generate report <span aria-hidden="true">↗</span></button>
+        </div>
+      </section> : <div className="page-intro"><span className="eyebrow">CLINICIAN PORTAL</span><h1>Welcome, {doctor?.name || user?.name}</h1><p>Review your schedule and manage your appointment availability.</p></div>}
       {isAdmin && <nav className="dashboard-shortcuts" aria-label="Admin dashboard sections">
         {adminSectionLinks.filter(([id]) => canManageMedicalRecords || id !== "admin-medical-records").map(([id, label]) => <a key={id} href={`#${id}`}>{label}<span aria-hidden="true">↓</span></a>)}
       </nav>}
@@ -658,22 +838,120 @@ export default function StaffDashboard() {
       {notice && <div className="success-banner" role="status"><span>✓</span>{notice}<button onClick={() => setNotice("")} aria-label="Dismiss">×</button></div>}
       {isAdmin ? (
         <>
-          <div className="staff-metrics" id="admin-overview">
+          <div className="admin-dashboard-metrics" id="admin-overview">
             {[
-              ["Patients", analytics?.metrics.totalPatients, "▧"],
-              ["Active doctors", analytics?.metrics.totalDoctors, "✚"],
-              ["Active hospitals", analytics?.metrics.totalHospitals, "⌂"],
-              ["Total appointments", analytics?.metrics.totalAppointments, "▣"],
-              ["Today's bookings (UTC)", analytics?.metrics.todayAppointments, "◷"],
-              ["Pending appointments", analytics?.metrics.pendingAppointments, "◷"],
-              ["Confirmed appointments", analytics?.metrics.confirmedAppointments, "✓"],
-              ["Completed appointments", analytics?.metrics.completedAppointments, "✓"],
-              ["Cancelled appointments", analytics?.metrics.cancelledAppointments, "×"],
-              ["Pending doctor approvals", analytics?.metrics.pendingDoctorApprovals, "✓"],
-              ["Active emergency requests", analytics?.metrics.activeEmergencyRequests, "!"],
-              ["Ambulance requests", analytics?.metrics.ambulanceRequests, "+"],
-              ["Revenue received (INR)", `₹${analytics?.metrics.revenue?.toLocaleString("en-IN") ?? "—"}`, "₹"],
-            ].map(([label, value, icon]) => <div className="metric-card" key={label}><span>{icon}</span><small>{label}</small><strong>{value ?? "—"}</strong></div>)}
+              ["Active hospitals", analytics?.metrics.totalHospitals, "⌂", "admin-locations", "Registered care locations"],
+              ["Active doctors", analytics?.metrics.totalDoctors, "✚", "admin-locations", "Approved care professionals"],
+              ["Total patients", analytics?.metrics.totalPatients, "▧", "admin-patients", "Registered patient accounts"],
+              ["Today's appointments", analytics?.metrics.todayAppointments, "◷", "admin-appointments", "Scheduled today (UTC)"],
+              ["Verified available beds", bedSnapshot?.summary.configuredHospitalCount ? bedSnapshot.summary.availableBeds.toLocaleString("en-IN") : "—", "▣", "admin-beds", bedSnapshot ? "Hospital-level verified counts" : "Loading current bed inventory"],
+              ["Revenue received", `₹${analytics?.metrics.revenue?.toLocaleString("en-IN") ?? "—"}`, "₹", "admin-payments", "Verified paid transactions"],
+            ].map(([label, value, icon, target, description]) => <a className="admin-dashboard-metric" href={`#${target}`} key={label}>
+              <span className="admin-dashboard-metric-icon" aria-hidden="true">{icon}</span>
+              <small>{label}</small>
+              <strong>{value ?? "—"}</strong>
+              <span className="admin-dashboard-metric-description">{description}</span>
+            </a>)}
+          </div>
+          <details className="admin-additional-metrics">
+            <summary>View additional hospital metrics</summary>
+            <div className="admin-secondary-metric-grid">
+              {[
+                ["Total appointments", analytics?.metrics.totalAppointments],
+                ["Pending appointments", analytics?.metrics.pendingAppointments],
+                ["Confirmed appointments", analytics?.metrics.confirmedAppointments],
+                ["Completed appointments", analytics?.metrics.completedAppointments],
+                ["Cancelled appointments", analytics?.metrics.cancelledAppointments],
+                ["Pending doctor approvals", analytics?.metrics.pendingDoctorApprovals],
+                ["Active emergency requests", analytics?.metrics.activeEmergencyRequests],
+                ["Ambulance requests", analytics?.metrics.ambulanceRequests],
+              ].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value ?? "—"}</strong></div>)}
+            </div>
+          </details>
+          <div className="admin-overview-primary-grid">
+            <section className="admin-overview-card admin-appointment-trend">
+              <div className="admin-overview-card-heading">
+                <div><h2>Appointments overview</h2><p>Daily booking activity for the last seven days</p></div>
+                <span className="admin-overview-period">7 days</span>
+              </div>
+              <div className="admin-trend-summary"><strong>{analytics ? appointmentsInTrend.toLocaleString("en-IN") : "—"}</strong><span>appointments this week</span></div>
+              <svg className="admin-trend-chart" viewBox="0 0 640 215" role="img" aria-label="Appointments booked per day over the last seven days">
+                <defs><linearGradient id="admin-trend-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#438af2" stopOpacity=".22" /><stop offset="100%" stopColor="#438af2" stopOpacity="0" /></linearGradient></defs>
+                {[38, 101, 164].map((y, index) => <g key={y}>
+                  <line x1="42" x2="612" y1={y} y2={y} stroke="#e9eef5" strokeDasharray={index === 2 ? "0" : "4 5"} />
+                  <text x="30" y={y + 4} textAnchor="end" fill="#93a0b0" fontSize="10">{index === 0 ? trendMax : index === 1 ? Math.round(trendMax / 2) : 0}</text>
+                </g>)}
+                <path d={trendArea} fill="url(#admin-trend-fill)" />
+                <polyline points={trendLine} fill="none" stroke="#438af2" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                {trendPoints.map((point) => <g key={point.date}>
+                  <circle cx={point.x} cy={point.y} r="4" fill="#fff" stroke="#438af2" strokeWidth="2" />
+                  <text x={point.x} y="194" textAnchor="middle" fill="#8794a5" fontSize="10">{new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(new Date(`${point.date}T00:00:00Z`))}</text>
+                  <title>{point.date}: {point.appointments} appointments</title>
+                </g>)}
+              </svg>
+              {!analytics ? <p className="admin-overview-empty-note">Appointment data is unavailable.</p> : !appointmentsInTrend && <p className="admin-overview-empty-note">No appointment activity recorded in this period.</p>}
+            </section>
+            <section className="admin-overview-card admin-hospital-overview">
+              <div className="admin-overview-card-heading">
+                <div><h2>Hospitals</h2><p>Care locations in your network</p></div>
+                <a href="#admin-locations">View all <span aria-hidden="true">→</span></a>
+              </div>
+              <div className="admin-hospital-preview-list">
+                {hospitals.slice(0, 4).map((hospital) => {
+                  const doctorCount = doctors.filter((clinician) => String(clinician.hospital?._id || clinician.hospital || "") === String(hospital._id)).length;
+                  const isActive = hospital.isActive !== false;
+                  return <div className="admin-hospital-preview" key={hospital._id}>
+                    <span className="admin-hospital-preview-icon" aria-hidden="true">⌂</span>
+                    <span className="admin-hospital-preview-copy"><strong>{hospital.name}</strong><small>{hospital.city || hospital.address?.city || "Location not listed"} · {doctorCount} registered doctors</small></span>
+                    <span className={`admin-hospital-status ${isActive ? "is-active" : "is-inactive"}`}>{isActive ? "Active" : "Inactive"}</span>
+                  </div>;
+                })}
+                {!hospitals.length && <p className="admin-overview-empty-note">No hospitals are available yet.</p>}
+              </div>
+            </section>
+          </div>
+          <div className="admin-overview-secondary-grid">
+            <section className="admin-overview-card admin-recent-appointments">
+              <div className="admin-overview-card-heading">
+                <div><h2>Recent appointments</h2><p>Latest activity across the hospital</p></div>
+                <a href="#admin-appointments">View all <span aria-hidden="true">→</span></a>
+              </div>
+              <div className="admin-compact-appointment-list">
+                {appointments.slice(0, 5).map((item) => <div className="admin-compact-appointment" key={item._id}>
+                  <span className="admin-compact-appointment-icon" aria-hidden="true">▣</span>
+                  <span className="admin-compact-appointment-copy"><strong>{item.patient?.user?.name || "Patient"}</strong><small>{item.doctor?.name || "Doctor"} · {formatDate(item.date)} · {item.slot}</small></span>
+                  <span className={`status-pill status-${item.status}`}>{item.status}</span>
+                  {item.status === "pending" && <span className="admin-compact-actions"><button type="button" onClick={() => updateAppointmentStatus(item._id, "confirmed")}>Accept</button><button type="button" onClick={() => updateAppointmentStatus(item._id, "rejected")}>Reject</button></span>}
+                  {item.status === "in-consultation" && <button type="button" className="admin-compact-action-button" onClick={() => completeAppointment(item._id)}>Complete</button>}
+                </div>)}
+                {!appointments.length && <p className="admin-overview-empty-note">No appointments have been booked yet.</p>}
+              </div>
+            </section>
+            <section className="admin-overview-card admin-queue-overview">
+              <div className="admin-overview-card-heading">
+                <div><h2>Live queues</h2><p>{adminQueueError ? "Queue count unavailable" : `${adminQueues.reduce((total, { queue }) => total + Number(queue.waitingCount || 0), 0)} patients waiting`}</p></div>
+                <a href="#admin-queues">Monitor <span aria-hidden="true">→</span></a>
+              </div>
+              {adminQueueError ? <p className="admin-overview-empty-note">Queue status is temporarily unavailable.</p> : adminQueues.slice(0, 3).map(({ doctor: clinician, queue }) => <div className="admin-queue-preview" key={`${clinician.id}-${queue.date}`}>
+                <span className="admin-queue-preview-icon" aria-hidden="true">◷</span>
+                <span className="admin-queue-preview-copy"><strong>{clinician.name}</strong><small>{queue.isPaused ? "Queue paused" : `${queue.waitingCount} waiting`} · {queue.currentServing?.queueToken ? `Now serving #${queue.currentServing.queueToken}` : "Not started"}</small></span>
+                <span className={`admin-hospital-status ${queue.isPaused ? "is-inactive" : "is-active"}`}>{queue.isPaused ? "Paused" : "Live"}</span>
+              </div>)}
+              {!adminQueueError && !adminQueues.length && <p className="admin-overview-empty-note">No active clinic queues were found for today.</p>}
+            </section>
+            <section className="admin-overview-card admin-payment-overview">
+              <div className="admin-overview-card-heading">
+                <div><h2>Payment summary</h2><p>Verified collections by payment method</p></div>
+                <a href="#admin-payments">Details <span aria-hidden="true">→</span></a>
+              </div>
+              <div className="admin-payment-total"><span>Total collected</span><strong>{paymentSummary ? `₹${totalCollected.toLocaleString("en-IN")}` : "—"}</strong></div>
+              <div className="admin-payment-progress" role="img" aria-label="Share of online and cash payments collected">
+                <span style={{ width: `${paymentSummary ? onlineShare : 0}%` }} />
+              </div>
+              <div className="admin-payment-method-row"><span><i className="online-payment-dot" />Online</span><strong>{paymentSummary ? `₹${onlinePaid.toLocaleString("en-IN")}` : "—"}</strong></div>
+              <div className="admin-payment-method-row"><span><i className="cash-payment-dot" />Cash</span><strong>{paymentSummary ? `₹${cashPaid.toLocaleString("en-IN")}` : "—"}</strong></div>
+              <p className="admin-payment-pending">{paymentSummary ? paymentSummary.pendingCash : "—"} pending cash payments</p>
+            </section>
           </div>
           <section className="staff-card live-queue-admin-card" id="admin-queues">
             <div className="staff-section-heading">
@@ -751,7 +1029,7 @@ export default function StaffDashboard() {
           <section className="staff-card bed-availability-card" id="admin-beds">
             <div className="staff-section-heading">
               <div><h2>Smart bed availability</h2><p>Hospital staff-maintained counts, refreshed from the database every 30 seconds.</p></div>
-              <button type="button" className="subtle-button" onClick={() => loadBedAvailability()} disabled={!bedSnapshot}>Refresh now</button>
+              <div className="bed-aggregate-actions"><Link className="subtle-button" to="/beds">Manage individual beds</Link><button type="button" className="subtle-button" onClick={() => loadBedAvailability()} disabled={!bedSnapshot}>Refresh now</button></div>
             </div>
             <p className="bed-data-note">ICU and emergency beds are subsets of total beds and may overlap. Only configured hospitals are included in summary totals.</p>
             {bedError && <p className="inline-error" role="alert">{bedError}</p>}
@@ -782,7 +1060,6 @@ export default function StaffDashboard() {
             <div><h3>Hospital activity</h3>{(analytics?.demand.hospitals || []).map((item) => <div className="analytics-row" key={item._id}><span>{item.name}</span><strong>{item.appointments}</strong></div>)}{!analytics?.demand.hospitals?.length && <p className="muted-copy">No hospital appointment activity in this period.</p>}</div>
             <div><h3>Completed visits by doctor</h3>{(analytics?.demand.doctors || []).map((item) => <div className="analytics-row" key={item._id}><span>{item.name}<small>{item.speciality}</small></span><strong>{item.completedAppointments}</strong></div>)}{!analytics?.demand.doctors?.length && <p className="muted-copy">No completed visits in this period.</p>}</div>
           </div></section>
-          <section className="staff-card"><div className="staff-section-heading"><div><h2>Recent appointments</h2><p>Latest activity across the hospital.</p></div><span className="appointment-count">{appointments.length} records</span></div>{appointments.slice(0, 6).map((item) => <div className="staff-row" key={item._id}><span className="staff-row-icon">▣</span><span><strong>{item.patient?.user?.name || "Patient"} · {item.doctor?.name || "Doctor"}</strong><small>{item.patient?.phone || item.patient?.user?.phone || "Patient"} · {item.doctor?.speciality || "Care visit"}</small></span><span className="staff-row-date">{formatDate(item.date)} · {item.slot}</span><span className={`status-pill status-${item.status}`}>{item.status}</span>{item.status === "pending" && <><button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "confirmed")}>Accept</button><button className="subtle-button" onClick={() => updateAppointmentStatus(item._id, "rejected")}>Reject</button></>}{item.status === "in-consultation" && <button className="subtle-button" onClick={() => completeAppointment(item._id)}>Complete visit</button>}</div>)}{!appointments.length && <p className="muted-copy">No appointments have been booked yet.</p>}</section>
           <section className="staff-card" id="admin-appointments">
             <div className="staff-section-heading"><div><h2>Appointment management</h2><p>Search, filter, progress visits, or export matching records. Exports are audit logged.</p></div><div className="appointment-heading-actions"><span className="appointment-count">{appointmentPage.total} records</span><button type="button" className="button button-outline button-small" onClick={exportAdminAppointments}>Export CSV</button></div></div>
             <form className="manage-form" onSubmit={(event) => { event.preventDefault(); loadAdminAppointments(1); }}>
@@ -825,8 +1102,74 @@ export default function StaffDashboard() {
             <div className="manage-form-row"><button className="subtle-button" disabled={appointmentPage.page <= 1} onClick={() => loadAdminAppointments(appointmentPage.page - 1)}>Previous</button><span className="muted-copy">Page {appointmentPage.page} of {Math.max(1, appointmentPage.totalPages)}</span><button className="subtle-button" disabled={appointmentPage.page >= appointmentPage.totalPages} onClick={() => loadAdminAppointments(appointmentPage.page + 1)}>Next</button></div>
           </section>
           <div className="management-grid" id="admin-locations">
-            <section className="staff-card"><div className="staff-section-heading"><div><h2>Hospital, departments & specialties</h2><p>Keep care locations and service categories up to date.</p></div></div><form className="manage-form" onSubmit={createHospital}><strong>Add a hospital</strong><input placeholder="Hospital name" value={hospitalForm.name} onChange={(event) => setHospitalForm({ ...hospitalForm, name: event.target.value })} required /><div className="manage-form-row"><input placeholder="City" value={hospitalForm.city} onChange={(event) => setHospitalForm({ ...hospitalForm, city: event.target.value })} /><input placeholder="Phone" value={hospitalForm.phone} onChange={(event) => setHospitalForm({ ...hospitalForm, phone: event.target.value })} /></div><div className="manage-form-row"><input type="number" step="any" min="-90" max="90" aria-label="Hospital latitude" placeholder="Latitude" value={hospitalForm.latitude} onChange={(event) => setHospitalForm({ ...hospitalForm, latitude: event.target.value })} /><input type="number" step="any" min="-180" max="180" aria-label="Hospital longitude" placeholder="Longitude" value={hospitalForm.longitude} onChange={(event) => setHospitalForm({ ...hospitalForm, longitude: event.target.value })} /></div><label className="contact-verification-toggle"><input type="checkbox" checked={hospitalForm.hasEmergencyDepartment} onChange={(event) => setHospitalForm({ ...hospitalForm, hasEmergencyDepartment: event.target.checked })} /><span>Has an emergency department</span></label><button className="button button-primary button-small">Add hospital</button></form><form className="manage-form" onSubmit={createDepartment}><strong>Add a hospital department</strong><input placeholder="Department name" value={departmentForm.name} onChange={(event) => setDepartmentForm({ ...departmentForm, name: event.target.value })} required /><select value={departmentForm.hospital} onChange={(event) => setDepartmentForm({ ...departmentForm, hospital: event.target.value })} required><option value="">Select a hospital</option>{hospitals.map((item) => <option value={item._id} key={item._id}>{item.name}</option>)}</select><button className="button button-outline button-small">Add department</button></form><form className="manage-form" onSubmit={createSpecialization}><strong>Add a specialization</strong><input placeholder="Specialization name" value={specializationForm.name} onChange={(event) => setSpecializationForm({ ...specializationForm, name: event.target.value })} minLength="2" maxLength="100" required /><input placeholder="Description (optional)" value={specializationForm.description} onChange={(event) => setSpecializationForm({ ...specializationForm, description: event.target.value })} maxLength="1000" /><button className="button button-outline button-small">Add specialization</button></form><div className="doctor-manage-list">{specializations.map((item) => <div className="staff-row" key={item._id}><span><strong>{item.name}</strong><small>{item.description || "Care specialty"}</small></span><button className="subtle-button" onClick={() => toggleSpecialization(item)}>{item.isActive ? "Deactivate" : "Activate"}</button></div>)}</div></section>
-            <section className="staff-card"><div className="staff-section-heading"><div><h2>Doctor directory</h2><p>Manage clinician profiles and sign-in accounts.</p></div><span className="appointment-count">{doctors.length} doctors</span></div><form className="manage-form" onSubmit={createDoctor}><strong>Add a doctor</strong><div className="manage-form-row"><input placeholder="Doctor name" value={doctorForm.name} onChange={(event) => setDoctorForm({ ...doctorForm, name: event.target.value })} required /><input placeholder="Specialty" value={doctorForm.speciality} onChange={(event) => setDoctorForm({ ...doctorForm, speciality: event.target.value })} required /></div><div className="manage-form-row"><input type="number" placeholder="Fee (INR)" value={doctorForm.fees} onChange={(event) => setDoctorForm({ ...doctorForm, fees: event.target.value })} min="0" required /><select value={doctorForm.hospital} onChange={(event) => setDoctorForm({ ...doctorForm, hospital: event.target.value })} required><option value="">Select hospital</option>{hospitals.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></div><select value={doctorForm.department} onChange={(event) => setDoctorForm({ ...doctorForm, department: event.target.value })}><option value="">Select department (optional)</option>{departments.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select><div className="manage-form-row"><input type="email" placeholder="Doctor login email" value={doctorForm.email} onChange={(event) => setDoctorForm({ ...doctorForm, email: event.target.value })} /><input type="password" placeholder="Temporary password (12+ chars)" value={doctorForm.password} onChange={(event) => setDoctorForm({ ...doctorForm, password: event.target.value })} minLength="12" /></div><label>Profile image (optional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setDoctorImageFile(event.currentTarget.files?.[0] || null)} /><small>JPEG, PNG, or WebP · maximum 5 MB</small></label><button className="button button-primary button-small">Add doctor</button></form><div className="doctor-manage-list">{visibleDoctors.map((item) => <div className="staff-row doctor-admin-row" key={item._id}>{item.image ? <img className="doctor-admin-thumbnail" src={item.image} alt="" /> : <span className="doctor-admin-thumbnail-placeholder" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>}<span><strong>{item.name}</strong><small>{item.speciality} · <span className={`status-pill status-${item.approvalStatus || "approved"}`}>{item.approvalStatus || "approved"}</span>{item.licenseNumber && ` · License ${item.licenseNumber}`}</small></span><label className="doctor-admin-upload">{uploadingDoctorImage === item._id ? "Uploading…" : "Upload photo"}<input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Upload profile image for ${item.name}`} disabled={Boolean(uploadingDoctorImage)} onChange={(event) => uploadDoctorProfileImage(item._id, event)} /></label>{item.approvalStatus === "pending" ? <><button className="subtle-button" onClick={() => setDoctorApproval(item._id, "approved")}>Approve</button><button className="subtle-button" onClick={() => setDoctorApproval(item._id, "rejected")}>Reject</button></> : item.approvalStatus === "rejected" ? <button className="subtle-button" onClick={() => setDoctorApproval(item._id, "approved")}>Approve</button> : <button className="subtle-button" onClick={() => toggleDoctor(item)}>{item.isActive ? "Deactivate" : "Activate"}</button>}</div>)}</div></section>
+            <section className="staff-card">
+              <div className="staff-section-heading"><div><h2>Hospital, departments & specialties</h2><p>Manage multiple care locations and their service categories.</p></div></div>
+              <form className="manage-form" onSubmit={createHospital}>
+                <strong>Add a hospital</strong>
+                <input placeholder="Hospital name" value={hospitalForm.name} onChange={(event) => setHospitalForm({ ...hospitalForm, name: event.target.value })} required />
+                <div className="manage-form-row">
+                  <input placeholder="Address line 1" autoComplete="address-line1" maxLength="120" value={hospitalForm.line1} onChange={(event) => setHospitalForm({ ...hospitalForm, line1: event.target.value })} />
+                </div>
+                <div className="manage-form-row">
+                  <input placeholder="City" autoComplete="address-level2" maxLength="80" value={hospitalForm.city} onChange={(event) => setHospitalForm({ ...hospitalForm, city: event.target.value })} />
+                  <input placeholder="Postal code" autoComplete="postal-code" maxLength="20" value={hospitalForm.postalCode} onChange={(event) => setHospitalForm({ ...hospitalForm, postalCode: event.target.value })} />
+                </div>
+                <div className="manage-form-row">
+                  <input placeholder="State" autoComplete="address-level1" maxLength="80" value={hospitalForm.region} onChange={(event) => setHospitalForm({ ...hospitalForm, region: event.target.value })} />
+                </div>
+                <div className="manage-form-row">
+                  <input type="tel" placeholder="Phone" autoComplete="tel" maxLength="30" value={hospitalForm.phone} onChange={(event) => setHospitalForm({ ...hospitalForm, phone: event.target.value })} />
+                </div>
+                <label>Hospital image (optional)
+                  <input type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(uploadingHospitalImage)} onChange={(event) => setHospitalImageFile(event.currentTarget.files?.[0] || null)} />
+                  <small>{hospitalImageFile ? hospitalImageFile.name : "JPEG, PNG, or WebP · maximum 5 MB"}</small>
+                </label>
+                <label className="contact-verification-toggle"><input type="checkbox" checked={hospitalForm.hasEmergencyDepartment} onChange={(event) => setHospitalForm({ ...hospitalForm, hasEmergencyDepartment: event.target.checked })} /><span>Has an emergency department</span></label>
+                <button className="button button-primary button-small" disabled={Boolean(uploadingHospitalImage)}>Add hospital</button>
+              </form>
+              <section className="hospital-admin-list" aria-label="Hospital locations">
+                <div className="staff-section-heading">
+                  <div><h3>Hospital locations</h3><p>Assign clinicians to a location and publish its verified details.</p></div>
+                  <span className="appointment-count">{hospitals.length} hospitals</span>
+                </div>
+                {hospitals.length ? hospitals.map((hospital) => {
+                  const doctorCount = doctors.filter((item) => String(item.hospital?._id || item.hospital) === String(hospital._id)).length;
+                  const address = hospital.address || {};
+                  const locationDetails = [address.line1, address.line2, address.city, address.region, address.postalCode]
+                    .filter(Boolean)
+                    .join(", ");
+                  return <div className="staff-row hospital-admin-row doctor-admin-row" key={hospital._id}>
+                    {hospital.image
+                      ? <img className="doctor-admin-thumbnail" src={hospital.image} alt="" />
+                      : <span className="doctor-admin-thumbnail-placeholder" aria-hidden="true">{hospital.name.slice(0, 1).toUpperCase()}</span>}
+                    <span>
+                      <strong>{hospital.name}</strong>
+                      <small>{[locationDetails || "Location details not added", hospital.phone, `${doctorCount} doctor${doctorCount === 1 ? "" : "s"}`, hospital.isActive ? "Active" : "Inactive"].filter(Boolean).join(" · ")}</small>
+                    </span>
+                    <label className="doctor-admin-upload">{uploadingHospitalImage === hospital._id ? "Uploading…" : hospital.image ? "Change image" : "Upload image"}
+                      <input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Upload hospital image for ${hospital.name}`} disabled={Boolean(uploadingHospitalImage)} onChange={(event) => uploadHospitalProfileImage(hospital._id, event)} />
+                    </label>
+                    <button className="subtle-button" type="button" onClick={() => openHospitalContactSettings(hospital._id)}>Edit public contact</button>
+                  </div>;
+                }) : <p className="muted-copy">No hospitals have been added yet.</p>}
+              </section>
+              <DepartmentManagement
+                user={user}
+                hospitals={hospitals}
+                departments={departments}
+                doctors={doctors}
+                setDepartments={setDepartments}
+                onRefresh={refresh}
+              />
+              <form className="manage-form" onSubmit={createSpecialization}>
+                <strong>Add a specialization</strong>
+                <input placeholder="Specialization name" value={specializationForm.name} onChange={(event) => setSpecializationForm({ ...specializationForm, name: event.target.value })} minLength="2" maxLength="100" required />
+                <input placeholder="Description (optional)" value={specializationForm.description} onChange={(event) => setSpecializationForm({ ...specializationForm, description: event.target.value })} maxLength="1000" />
+                <button className="button button-outline button-small">Add specialization</button>
+              </form>
+              <div className="doctor-manage-list">{specializations.map((item) => <div className="staff-row" key={item._id}><span><strong>{item.name}</strong><small>{item.description || "Care specialty"}</small></span><button className="subtle-button" onClick={() => toggleSpecialization(item)}>{item.isActive ? "Deactivate" : "Activate"}</button></div>)}</div>
+            </section>
+            <section className="staff-card"><div className="staff-section-heading"><div><h2>Doctor directory</h2><p>Manage clinician profiles and sign-in accounts.</p></div><span className="appointment-count">{doctors.length} doctors</span></div><form className="manage-form" onSubmit={createDoctor}><strong>Add a doctor</strong><div className="manage-form-row"><input placeholder="Doctor name" value={doctorForm.name} onChange={(event) => setDoctorForm({ ...doctorForm, name: event.target.value })} required /><input placeholder="Specialty" value={doctorForm.speciality} onChange={(event) => setDoctorForm({ ...doctorForm, speciality: event.target.value })} required /></div><div className="manage-form-row"><input type="number" placeholder="Fee (INR)" value={doctorForm.fees} onChange={(event) => setDoctorForm({ ...doctorForm, fees: event.target.value })} min="0" required /><select value={doctorForm.hospital} onChange={(event) => setDoctorForm({ ...doctorForm, hospital: event.target.value })} required><option value="">Select hospital</option>{hospitals.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></div><select value={doctorForm.department} onChange={(event) => setDoctorForm({ ...doctorForm, department: event.target.value })}><option value="">Select department (optional)</option>{departments.filter((item) => item.isActive !== false).map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select><div className="manage-form-row"><input type="email" placeholder="Doctor login email" value={doctorForm.email} onChange={(event) => setDoctorForm({ ...doctorForm, email: event.target.value })} /><input type="password" placeholder="Temporary password (12+ chars)" value={doctorForm.password} onChange={(event) => setDoctorForm({ ...doctorForm, password: event.target.value })} minLength="12" /></div><label>Profile image (optional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setDoctorImageFile(event.currentTarget.files?.[0] || null)} /><small>JPEG, PNG, or WebP · maximum 5 MB</small></label><button className="button button-primary button-small">Add doctor</button></form><div className="doctor-manage-list">{visibleDoctors.map((item) => <div className="staff-row doctor-admin-row" key={item._id}>{item.image ? <img className="doctor-admin-thumbnail" src={item.image} alt="" /> : <span className="doctor-admin-thumbnail-placeholder" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>}<span><strong>{item.name}</strong><small>{item.speciality} · <span className={`status-pill status-${item.approvalStatus || "approved"}`}>{item.approvalStatus || "approved"}</span>{item.licenseNumber && ` · License ${item.licenseNumber}`}</small></span><label className="doctor-admin-upload">{uploadingDoctorImage === item._id ? "Uploading…" : "Upload photo"}<input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Upload profile image for ${item.name}`} disabled={Boolean(uploadingDoctorImage)} onChange={(event) => uploadDoctorProfileImage(item._id, event)} /></label>{item.approvalStatus === "pending" ? <><button className="subtle-button" onClick={() => setDoctorApproval(item._id, "approved")}>Approve</button><button className="subtle-button" onClick={() => setDoctorApproval(item._id, "rejected")}>Reject</button></> : item.approvalStatus === "rejected" ? <button className="subtle-button" onClick={() => setDoctorApproval(item._id, "approved")}>Approve</button> : <button className="subtle-button" onClick={() => toggleDoctor(item)}>{item.isActive ? "Deactivate" : "Activate"}</button>}</div>)}</div></section>
           </div>
           <section className="staff-card public-contact-settings" id="admin-settings">
             <div className="staff-section-heading"><div><h2>Public hospital contact</h2><p>Only publish contact information you have verified with the hospital.</p></div></div>
@@ -848,16 +1191,10 @@ export default function StaffDashboard() {
               <strong>Address</strong>
               <div className="manage-form-row">
                 <label>Address line 1<input maxLength="120" value={contactForm.line1} onChange={(event) => setContactForm({ ...contactForm, line1: event.target.value })} /></label>
-                <label>Address line 2<input maxLength="120" value={contactForm.line2} onChange={(event) => setContactForm({ ...contactForm, line2: event.target.value })} /></label>
                 <label>City<input maxLength="80" value={contactForm.city} onChange={(event) => setContactForm({ ...contactForm, city: event.target.value })} /></label>
                 <label>Region<input maxLength="80" value={contactForm.region} onChange={(event) => setContactForm({ ...contactForm, region: event.target.value })} /></label>
                 <label>Postal code<input maxLength="20" value={contactForm.postalCode} onChange={(event) => setContactForm({ ...contactForm, postalCode: event.target.value })} /></label>
                 <label>Country<input maxLength="80" value={contactForm.country} onChange={(event) => setContactForm({ ...contactForm, country: event.target.value })} /></label>
-              </div>
-              <strong>Map coordinates</strong>
-              <div className="manage-form-row">
-                <label>Latitude<input type="number" step="any" min="-90" max="90" value={contactForm.latitude} onChange={(event) => setContactForm({ ...contactForm, latitude: event.target.value })} placeholder="e.g. 12.9716" /></label>
-                <label>Longitude<input type="number" step="any" min="-180" max="180" value={contactForm.longitude} onChange={(event) => setContactForm({ ...contactForm, longitude: event.target.value })} placeholder="e.g. 77.5946" /></label>
               </div>
               <strong>Social media links (HTTPS)</strong>
               <div className="manage-form-row">
@@ -869,7 +1206,58 @@ export default function StaffDashboard() {
               <button className="button button-primary button-small">Save contact settings</button>
             </form>}
           </section>
-          <section className="staff-card account-management"><div className="staff-section-heading"><div><h2>Patient & account management</h2><p>Deactivate accounts to revoke access without deleting audit history.</p></div><span className="appointment-count">{users.length} accounts</span></div><label className="directory-search account-search"><span aria-hidden="true">⌕</span><input value={userQuery} onChange={(event) => setUserQuery(event.target.value)} placeholder="Search name, email or role" aria-label="Search accounts" /></label>{visibleUsers.map((item) => <div className="staff-row" key={item._id}><span><strong>{item.name}</strong><small>{item.email}</small></span><span className="status-pill">{item.role}</span><span className={`status-pill ${item.isActive ? "status-confirmed" : "status-rejected"}`}>{item.isActive ? "active" : "inactive"}</span><button className="subtle-button" disabled={item._id === user?.id} onClick={() => setAccountStatus(item)}>{item.isActive ? "Deactivate" : "Reactivate"}</button></div>)}{!visibleUsers.length && <p className="muted-copy">No accounts match your search.</p>}</section>
+          <section className="staff-card account-management">
+            <div className="staff-section-heading"><div><h2>Patient & account management</h2><p>Deactivate accounts to revoke access without deleting audit history.</p></div><span className="appointment-count">{users.length} accounts</span></div>
+            <form className="manage-form receptionist-account-form" onSubmit={createReceptionist}>
+              <strong>Create a receptionist account</strong>
+              <p>Each receptionist is assigned to one active hospital and can only view or check in appointments there.</p>
+              <div className="manage-form-row">
+                <input placeholder="Full name" autoComplete="name" value={receptionistForm.name} onChange={(event) => setReceptionistForm({ ...receptionistForm, name: event.target.value })} minLength="2" maxLength="80" required />
+                <input type="email" placeholder="Email address" autoComplete="email" value={receptionistForm.email} onChange={(event) => setReceptionistForm({ ...receptionistForm, email: event.target.value })} required />
+                <input type="tel" placeholder="Phone number (optional)" autoComplete="tel" value={receptionistForm.phone} onChange={(event) => setReceptionistForm({ ...receptionistForm, phone: event.target.value })} maxLength="30" />
+                <input type="password" placeholder="Temporary password (12+ chars)" autoComplete="new-password" value={receptionistForm.password} onChange={(event) => setReceptionistForm({ ...receptionistForm, password: event.target.value })} minLength="12" maxLength="128" required />
+                <select aria-label="Assigned hospital" value={receptionistForm.hospitalId} onChange={(event) => setReceptionistForm({ ...receptionistForm, hospitalId: event.target.value })} required>
+                  <option value="">Select hospital</option>
+                  {hospitals.filter((hospital) => hospital.isActive !== false).map((hospital) => <option value={hospital._id} key={hospital._id}>{hospital.name}</option>)}
+                </select>
+              </div>
+              <button className="button button-primary button-small" disabled={!hospitals.length}>Create receptionist</button>
+            </form>
+            {canCreateHospitalAdmin && <form className="manage-form receptionist-account-form" onSubmit={createHospitalAdmin}>
+              <strong>Create a Hospital Admin account</strong>
+              <p>Only system administrators can create Hospital Admin accounts. Each account is assigned to one active hospital.</p>
+              <div className="manage-form-row">
+                <input placeholder="Full name" autoComplete="name" value={hospitalAdminForm.name} onChange={(event) => setHospitalAdminForm({ ...hospitalAdminForm, name: event.target.value })} minLength="2" maxLength="80" required />
+                <input type="email" placeholder="Email address" autoComplete="email" value={hospitalAdminForm.email} onChange={(event) => setHospitalAdminForm({ ...hospitalAdminForm, email: event.target.value })} required />
+                <input type="tel" placeholder="Phone number (optional)" autoComplete="tel" value={hospitalAdminForm.phone} onChange={(event) => setHospitalAdminForm({ ...hospitalAdminForm, phone: event.target.value })} maxLength="30" />
+                <input type="password" placeholder="Temporary password (12+ chars)" autoComplete="new-password" value={hospitalAdminForm.password} onChange={(event) => setHospitalAdminForm({ ...hospitalAdminForm, password: event.target.value })} minLength="12" maxLength="128" required />
+                <select aria-label="Assigned hospital for Hospital Admin" value={hospitalAdminForm.hospitalId} onChange={(event) => setHospitalAdminForm({ ...hospitalAdminForm, hospitalId: event.target.value })} required>
+                  <option value="">Select hospital</option>
+                  {hospitals.filter((hospital) => hospital.isActive !== false).map((hospital) => <option value={hospital._id} key={hospital._id}>{hospital.name}</option>)}
+                </select>
+              </div>
+              <button className="button button-primary button-small" disabled={!hospitals.some((hospital) => hospital.isActive !== false) || creatingHospitalAdmin} aria-busy={creatingHospitalAdmin}>
+                {creatingHospitalAdmin ? "Creating…" : "Create Hospital Admin"}
+              </button>
+            </form>}
+            <label className="directory-search account-search"><span aria-hidden="true">⌕</span><input value={userQuery} onChange={(event) => setUserQuery(event.target.value)} placeholder="Search name, email or role" aria-label="Search accounts" /></label>
+            {visibleUsers.map((item) => <div className="staff-row" key={item._id}>
+              <span><strong>{item.name}</strong><small>{item.email}</small></span>
+              <span className="status-pill">{item.role}</span>
+              <span className={`status-pill ${item.isActive ? "status-confirmed" : "status-rejected"}`}>{item.isActive ? "active" : "inactive"}</span>
+              {item.role === "receptionist" ? <div className="receptionist-assignment-control">
+                <select aria-label={`Hospital assignment for ${item.name}`} value={receptionistHospitalSelection[item._id] || ""} onChange={(event) => setReceptionistHospitalSelection((current) => ({ ...current, [item._id]: event.target.value }))}>
+                  <option value="">Unassigned</option>
+                  {hospitals.filter((hospital) => hospital.isActive !== false).map((hospital) => <option value={hospital._id} key={hospital._id}>{hospital.name}</option>)}
+                </select>
+                <button type="button" className="subtle-button" disabled={!receptionistHospitalSelection[item._id] || savingReceptionistId === item._id} onClick={() => assignReceptionistHospital(item)}>
+                  {savingReceptionistId === item._id ? "Saving…" : "Save hospital"}
+                </button>
+              </div> : null}
+              <button className="subtle-button" disabled={item._id === user?.id} onClick={() => setAccountStatus(item)}>{item.isActive ? "Deactivate" : "Reactivate"}</button>
+            </div>)}
+            {!visibleUsers.length && <p className="muted-copy">No accounts match your search.</p>}
+          </section>
           <section className="staff-card" id="admin-patients">
             <div className="staff-section-heading"><div><h2>Patient directory</h2><p>Patient account details are access-audited. Deactivation retains appointment history.</p></div><span className="appointment-count">{patientPage.total} patients</span></div>
             <form className="manage-form" onSubmit={createPatient}>

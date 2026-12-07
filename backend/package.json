@@ -6,9 +6,9 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "seed": "node src/seed.js",
-    "seed:admin": "node src/seed-admin.js",
-    "seed:demo": "node src/seed-demo-records.js",
+    "seed": "node src/scripts/seed.js",
+    "seed:admin": "node src/scripts/seed-admin.js",
+    "seed:demo": "node src/scripts/seed-demo-records.js",
     "test": "node --test"
   },
   "engines": {
@@ -26,8 +26,9 @@
     "mongoose": "^8.24.12",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.3",
-    "razorpay": "^2.9.6",
+    "razorpay": "^2.9.8",
     "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
     "zod": "^4.6.7"
   }
 }

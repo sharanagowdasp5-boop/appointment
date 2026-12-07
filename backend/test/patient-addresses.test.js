@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { Patient, User } from "../src/models.js";
-import { errorHandler } from "../src/middleware.js";
+import { Patient, User } from "../src/models/index.js";
+import { errorHandler } from "../src/middleware/index.js";
 import patientsRouter from "../src/routes/patients.js";
 
 test("saved addresses are scoped to a patient and choose a single default", async (context) => {

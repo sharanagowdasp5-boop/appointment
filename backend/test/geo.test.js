@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { approximateTravelMinutes, distanceInKilometers } from "../src/geo.js";
+import { approximateTravelMinutes, distanceInKilometers } from "../src/helpers/geo.js";
 
 test("distance uses hospital coordinates and returns a straight-line kilometre value", () => {
   const distance = distanceInKilometers(

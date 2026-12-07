@@ -1,8 +1,8 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import { connectDB } from "../config/db.js";
-import { Department, Doctor, DoctorAvailability, Hospital, Specialization, User } from "./models.js";
+import { connectDB } from "../config/database.js";
+import { Department, Doctor, DoctorAvailability, Hospital, Specialization, User } from "../models/index.js";
 
 if (process.env.NODE_ENV === "production") {
   throw new Error("Development seed data cannot be added when NODE_ENV is production. Use npm run seed:admin to provision an administrator.");
@@ -17,7 +17,26 @@ try {
     { upsert: true, new: true, setDefaultsOnInsert: true },
   );
   const specialties = ["General physician", "Cardiologist", "Dermatologist", "Pediatrician", "Neurologist", "Gynecologist"];
+  const initialDepartments = [
+    ["Cardiology", "CARD", ["Cardiology", "Interventional Cardiology", "Electrophysiology"]],
+    ["Neurology", "NEUR", ["Neurology", "Stroke Care", "Neurophysiology"]],
+    ["Orthopedics", "ORTH", ["Orthopedics", "Sports Medicine", "Joint Replacement"]],
+    ["Pediatrics", "PED", ["Pediatrics", "Neonatology", "Child Development"]],
+    ["Dermatology", "DERM", ["Dermatology", "Cosmetic Dermatology", "Trichology"]],
+    ["General Medicine", "GEN", ["General Medicine", "Internal Medicine", "Preventive Medicine"]],
+    ["Gynecology", "GYNE", ["Gynecology", "Obstetrics", "Reproductive Health"]],
+    ["ENT", "ENT", ["ENT", "Otorhinolaryngology", "Audiology"]],
+    ["Oncology", "ONC", ["Oncology", "Medical Oncology", "Radiation Oncology"]],
+    ["Urology", "URO", ["Urology", "Endourology", "Andrology"]],
+  ];
   const departments = {};
+  for (const [name, code, departmentSpecialties] of initialDepartments) {
+    await Department.findOneAndUpdate(
+      { hospital: hospital._id, name },
+      { $setOnInsert: { hospital: hospital._id, name, departmentCode: code, description: `${name} services and consultations.`, specialties: departmentSpecialties, status: "active", isActive: true } },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+  }
   for (const name of specialties) {
     await Specialization.findOneAndUpdate(
       { name },

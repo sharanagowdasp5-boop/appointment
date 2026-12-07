@@ -1,4 +1,4 @@
-import { Appointment, Notification, Payment } from "./models.js";
+import { Appointment, Notification, Payment } from "../models/index.js";
 
 export async function publishPaymentUpdate({ io, userId, payment, title, message }) {
   try {

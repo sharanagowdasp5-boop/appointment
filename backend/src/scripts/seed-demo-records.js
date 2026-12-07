@@ -2,8 +2,8 @@ import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
 import mongoose from "mongoose";
-import { connectDB } from "../config/db.js";
-import { Department, Doctor, DoctorAvailability, Hospital, Patient, User } from "./models.js";
+import { connectDB } from "../config/database.js";
+import { Department, Doctor, DoctorAvailability, Hospital, Patient, User } from "../models/index.js";
 
 if (process.env.NODE_ENV === "production") {
   throw new Error("Demo records cannot be added when NODE_ENV is production.");

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { api } from "../lib/api";
-import { formatPrescriptionContent, parsePrescriptionContent } from "../lib/medicalRecords";
+import { api } from "../api/client";
+import { formatPrescriptionContent, parsePrescriptionContent } from "../services/medicalRecords";
 
 const recordTypes = ["all", "prescription", "medical-history", "allergy", "medication", "treatment", "surgery", "lab-result", "scan-report", "discharge-summary", "document", "other", "note"];
 const entryTypes = ["medical-history", "allergy", "medication", "treatment", "surgery", "lab-result", "scan-report", "discharge-summary"];

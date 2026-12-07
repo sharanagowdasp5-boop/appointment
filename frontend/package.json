@@ -17,6 +17,7 @@
     "axios": "^1.22.0",
     "framer-motion": "^15.0.1",
     "leaflet": "^1.9.4",
+    "qrcode.react": "^4.2.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-leaflet": "^5.0.0",

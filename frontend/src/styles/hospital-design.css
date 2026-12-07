@@ -1,0 +1,494 @@
+/* Shared hospital UI design tokens and role-neutral components. */
+:root {
+  --hospital-primary: #2563eb;
+  --hospital-primary-light: #60a5fa;
+  --hospital-secondary: #e0f2fe;
+  --hospital-success: #10b981;
+  --hospital-warning: #f59e0b;
+  --hospital-danger: #ef4444;
+  --hospital-text: #0f172a;
+  --hospital-muted: #64748b;
+  --hospital-background: #f8fafc;
+  --hospital-card: #ffffff;
+  --hospital-border: #d1d5db;
+}
+
+body,
+.app-shell,
+.portal-page,
+.admin-module-page,
+.staff-page,
+.doctor-dashboard-page,
+.receptionist-dashboard,
+.patient-app-shell {
+  color: var(--hospital-text);
+  background: var(--hospital-background);
+}
+
+h1, h2, h3, h4,
+.portal-page-heading-row h1,
+.staff-page h1,
+.staff-card h2,
+.metric-card strong,
+.staff-section-heading h2,
+.doctor-dashboard-page h1,
+.doctor-dashboard-page h2,
+.receptionist-dashboard h1,
+.receptionist-dashboard h2,
+.patient-dashboard h1,
+.patient-dashboard h2 {
+  color: #0f172a;
+}
+
+p, small, label, td, th,
+.portal-page-heading-row p,
+.staff-card p,
+.staff-section-heading p,
+.muted-copy,
+.department-card-content p,
+.department-card-heading small,
+.receptionist-dashboard p,
+.doctor-dashboard-page p,
+.patient-dashboard p {
+  color: #334155;
+}
+
+.portal-page-heading-row h1,
+.staff-page h1,
+.doctor-dashboard-page h1,
+.receptionist-dashboard h1,
+.patient-dashboard h1 {
+  font-size: clamp(28px, 3vw, 32px);
+  font-weight: 800;
+  line-height: 1.12;
+}
+
+.staff-card h2,
+.staff-section-heading h2,
+.doctor-dashboard-page h2,
+.receptionist-dashboard h2,
+.patient-dashboard h2 {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.department-card h4,
+.metric-card strong,
+.staff-card h3,
+.doctor-card h3 {
+  color: #0f172a;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+body,
+p,
+td,
+th,
+label,
+input,
+select,
+table,
+textarea,
+button {
+  font-size: 16px;
+}
+
+.helper-text,
+small,
+muted-copy,
+.portal-breadcrumb,
+.staff-section-heading p,
+.department-card-heading small {
+  font-size: 14px;
+}
+
+.app-shell,
+.page-shell,
+.main-content,
+.portal-page,
+.portal-page-content,
+.admin-module-page,
+.staff-page,
+.doctor-dashboard-page,
+.receptionist-workspace,
+.receptionist-dashboard,
+.patient-dashboard {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page-shell,
+.portal-page,
+.main-content,
+.staff-page,
+.admin-module-page {
+  overflow-x: hidden;
+}
+
+.portal-page-header,
+.topbar,
+.admin-top-navbar {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.portal-page-header {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 16px 20px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+}
+
+.metric-card,
+.staff-card,
+.department-card,
+.doctor-card,
+.appointment-card,
+.admin-overview-card,
+.receptionist-workspace > .staff-card,
+.profile-card,
+.contact-card,
+.info-highlight > div {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+
+.button,
+.subtle-button,
+button,
+.admin-top-signout,
+.appointment-view-switch button {
+  min-height: 44px;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.button-small,
+.subtle-button,
+.admin-top-link {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.button-primary,
+button.button-primary {
+  border: 1px solid var(--hospital-primary);
+  color: #ffffff;
+  background: var(--hospital-primary);
+  box-shadow: none;
+}
+
+.button-primary:hover:not(:disabled),
+button.button-primary:hover:not(:disabled) {
+  color: #ffffff;
+  background: #1d4ed8;
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.18);
+}
+
+.button-outline,
+.subtle-button {
+  border: 1px solid #93c5fd;
+  color: #1d4ed8;
+  background: #ffffff;
+}
+
+.button-danger,
+.department-delete-button,
+.profile-logout-button,
+.signout-link {
+  border: 1px solid var(--hospital-danger);
+  color: #ffffff;
+  background: var(--hospital-danger);
+}
+
+.button-success,
+.success-banner {
+  color: #065f46;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+input,
+select,
+textarea,
+.manage-form input,
+.manage-form select,
+.manage-form textarea,
+.department-directory-tools input,
+.department-directory-tools select,
+.reception-lookup-form input,
+.reception-search-form input,
+.receptionist-assignment-control select {
+  min-height: 44px;
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  color: #0f172a;
+  background: #ffffff;
+  font-size: 16px;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #64748b;
+  opacity: 1;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--hospital-primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  outline: none;
+}
+
+label,
+.manage-form label,
+.department-directory-tools label {
+  color: #0f172a;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.inline-error,
+.error-banner,
+.chat-error {
+  color: #991b1b;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+.success-banner,
+.notice-banner {
+  color: #065f46;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+}
+
+.manage-form-row,
+.department-directory-tools,
+.profile-form-grid,
+.appointment-list-tools,
+.receptionist-workspace,
+.admin-overview-primary-grid,
+.admin-overview-secondary-grid,
+.management-grid {
+  min-width: 0;
+}
+
+.manage-form-row,
+.department-directory-tools,
+.profile-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+th {
+  color: #0f172a;
+  background: #f1f5f9;
+  font-weight: 700;
+}
+
+td,
+th {
+  min-width: 0;
+  padding: 12px;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: middle;
+}
+
+.sidebar,
+.sidebar-doctor,
+.sidebar-patient,
+.sidebar-admin {
+  background: #ffffff;
+  border-right: 1px solid #e2e8f0;
+}
+
+.side-link,
+.admin-side-link,
+.admin-top-link,
+.mobile-nav,
+.mobile-link {
+  font-size: 15px;
+}
+
+.side-link.active,
+.admin-side-link.active,
+.admin-top-link.active,
+.mobile-link.active {
+  color: #1d4ed8;
+  background: #e0f2fe;
+}
+
+@media (max-width: 1100px) {
+  .manage-form-row,
+  .department-directory-tools,
+  .profile-form-grid,
+  .receptionist-workspace,
+  .admin-overview-primary-grid,
+  .admin-overview-secondary-grid,
+  .management-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .page-shell {
+    padding-inline: 20px;
+  }
+}
+
+@media (max-width: 760px) {
+  body { font-size: 16px; }
+
+  .main-content,
+  .page-shell,
+  .portal-page,
+  .portal-page-content,
+  .staff-page,
+  .admin-module-page,
+  .doctor-dashboard-page,
+  .receptionist-dashboard,
+  .patient-dashboard {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .page-shell {
+    margin-left: 0;
+    padding: 0 12px 88px;
+  }
+
+  .main-content { padding: 18px 0 40px; }
+
+  .portal-page-header {
+    position: sticky;
+    top: 58px;
+    margin: 0 0 16px;
+    padding: 12px;
+  }
+
+  .portal-page-heading-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .portal-page-heading-row h1,
+  .staff-page h1,
+  .doctor-dashboard-page h1,
+  .receptionist-dashboard h1,
+  .patient-dashboard h1 {
+    font-size: 28px;
+  }
+
+  .staff-card h2,
+  .staff-section-heading h2,
+  .doctor-dashboard-page h2,
+  .receptionist-dashboard h2,
+  .patient-dashboard h2 {
+    font-size: 22px;
+  }
+
+  .manage-form-row,
+  .department-directory-tools,
+  .profile-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .button,
+  .button-small,
+  .subtle-button,
+  .admin-top-signout,
+  button {
+    min-height: 48px;
+  }
+
+  input,
+  select,
+  textarea {
+    min-height: 48px;
+  }
+
+  .metric-card,
+  .staff-card,
+  .department-card,
+  .doctor-card,
+  .appointment-card,
+  .admin-overview-card,
+  .receptionist-workspace > .staff-card {
+    max-width: 100%;
+  }
+
+  table,
+  thead,
+  tbody,
+  tr,
+  th,
+  td {
+    max-width: 100%;
+  }
+
+  .admin-top-navbar {
+    width: 100%;
+  }
+
+  .admin-top-links {
+    min-height: 44px;
+  }
+
+  .department-card,
+  .staff-row,
+  .doctor-card,
+  .appointment-card {
+    min-width: 0;
+  }
+
+  .admin-top-navbar,
+  .topbar,
+  .portal-page,
+  .staff-card,
+  .metric-card,
+  .department-card-list,
+  .department-card,
+  .department-doctor-options,
+  .department-directory-tools,
+  .manage-form,
+  .manage-form-row,
+  .staff-row,
+  .payment-management-list,
+  .live-queue-admin-list,
+  .bed-hospital-list,
+  .management-grid,
+  .appointment-list,
+  .appointment-grid,
+  .receptionist-workspace {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
+  .department-card-list,
+  .department-doctor-options,
+  .management-grid,
+  .appointment-grid,
+  .appointment-list,
+  .bed-hospital-list,
+  .payment-management-list,
+  .live-queue-admin-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  table { display: block; overflow-x: auto; }
+}

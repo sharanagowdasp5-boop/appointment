@@ -3,8 +3,8 @@ import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
 import { v2 as cloudinary } from "cloudinary";
-import { MedicalAccessLog, MedicalRecord, Patient, User } from "../src/models.js";
-import { errorHandler } from "../src/middleware.js";
+import { MedicalAccessLog, MedicalRecord, Patient, User } from "../src/models/index.js";
+import { errorHandler } from "../src/middleware/index.js";
 import medicalRecordsRouter from "../src/routes/records.js";
 
 function restoreEnvironment(context, keys) {

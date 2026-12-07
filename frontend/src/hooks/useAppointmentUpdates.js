@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
-import { API_ORIGIN } from "../lib/api";
+import { API_ORIGIN } from "../api/client";
 
 export default function useAppointmentUpdates(onUpdate, onAvailabilityUpdate) {
   const callbackRef = useRef(onUpdate);

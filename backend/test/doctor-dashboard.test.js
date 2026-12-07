@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { Appointment, Doctor, Patient, User } from "../src/models.js";
-import { errorHandler } from "../src/middleware.js";
+import { Appointment, Doctor, Patient, User } from "../src/models/index.js";
+import { errorHandler } from "../src/middleware/index.js";
 import doctorsRouter from "../src/routes/doctors.js";
 
 test("doctor dashboard aggregates are authenticated and restricted to doctor accounts", async (context) => {

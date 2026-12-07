@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../lib/api";
+import { api } from "../api/client";
 
 export default function AssistantPage() {
   const [messages, setMessages] = useState([]);

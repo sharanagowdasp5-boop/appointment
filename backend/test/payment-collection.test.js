@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { Appointment, AuditLog, Patient, Payment, User } from "../src/models.js";
-import { errorHandler } from "../src/middleware.js";
+import { Appointment, AuditLog, Patient, Payment, User } from "../src/models/index.js";
+import { errorHandler } from "../src/middleware/index.js";
 import { adminRouter } from "../src/routes/management.js";
 
 test("reception can record cash only for a confirmed appointment and persists the receipt", async (context) => {
@@ -14,12 +14,13 @@ test("reception can record cash only for a confirmed appointment and persists th
     else process.env.JWT_SECRET = previousSecret;
   });
   const userId = "507f1f77bcf86cd799439041";
+  const hospitalId = "507f1f77bcf86cd799439045";
   const paymentId = "507f1f77bcf86cd799439042";
   const appointmentId = "507f1f77bcf86cd799439043";
   let appointmentPaymentStatus;
   let collectedFilter;
   let collectedUpdate;
-  context.mock.method(User, "findById", async (id) => ({ _id: id, role: "receptionist", isActive: true }));
+  context.mock.method(User, "findById", async (id) => ({ _id: id, role: "receptionist", hospital: hospitalId, isActive: true }));
   context.mock.method(Payment, "findOne", async () => ({
     _id: paymentId,
     appointment: appointmentId,
@@ -27,7 +28,7 @@ test("reception can record cash only for a confirmed appointment and persists th
     amount: 750,
     currency: "INR",
   }));
-  context.mock.method(Appointment, "findById", () => ({ select: async () => ({ status: "confirmed" }) }));
+  context.mock.method(Appointment, "findById", () => ({ select: async () => ({ status: "confirmed", hospital: hospitalId }) }));
   context.mock.method(Payment, "findOneAndUpdate", async (filter, update) => {
     collectedFilter = filter;
     collectedUpdate = update;

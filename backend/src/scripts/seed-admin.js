@@ -1,8 +1,8 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import { connectDB } from "../config/db.js";
-import { User } from "./models.js";
+import { connectDB } from "../config/database.js";
+import { User } from "../models/index.js";
 
 const adminRoles = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"];
 const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();

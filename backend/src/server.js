@@ -8,7 +8,8 @@ import cors from "cors";
 import helmet from "helmet";
 import mongoose from "mongoose";
 import { rateLimit } from "express-rate-limit";
-import { connectDB } from "../config/db.js";
+import { connectDB } from "./config/database.js";
+import { User } from "./models/index.js";
 import authRouter from "./routes/auth.js";
 import doctorsRouter, { hospitalsRouter } from "./routes/doctors.js";
 import appointmentsRouter, { notificationsRouter } from "./routes/appointments.js";
@@ -17,10 +18,12 @@ import assistantRouter from "./routes/assistant.js";
 import newsletterRouter from "./routes/newsletter.js";
 import medicalRecordsRouter, { reviewsRouter } from "./routes/records.js";
 import { adminRouter, departmentRouter, specializationRouter } from "./routes/management.js";
-import { errorHandler, notFound } from "./middleware.js";
+import receptionRouter from "./routes/reception.js";
+import { errorHandler, notFound } from "./middleware/index.js";
 import emergencyRouter from "./routes/emergency.js";
 import familyRouter from "./routes/family.js";
 import patientsRouter from "./routes/patients.js";
+import bedsRouter from "./routes/beds.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error("Set a JWT_SECRET of at least 32 characters before starting the API.");
@@ -41,20 +44,42 @@ const io = new SocketServer(httpServer, {
   cors: { origin: allowedOrigins, credentials: true },
 });
 app.locals.io = io;
-io.use((socket, next) => {
+io.use(async (socket, next) => {
+  let claims;
   try {
     const token = socket.handshake.auth?.token;
-    const claims = jwt.verify(token, process.env.JWT_SECRET);
-    socket.user = claims;
-    return next();
+    claims = jwt.verify(token, process.env.JWT_SECRET);
   } catch {
     return next(new Error("Authentication required."));
+  }
+  if (!claims?.sub) return next(new Error("Authentication required."));
+  try {
+    const userQuery = User.findById(claims.sub);
+    const user = typeof userQuery?.select === "function"
+      ? await userQuery.select("role hospital isActive +tokenVersion")
+      : await userQuery;
+    if (!user || !user.isActive || (claims.role && claims.role !== user.role) || (claims.tokenVersion || 0) !== (user.tokenVersion || 0)) {
+      return next(new Error("Authentication required."));
+    }
+    socket.user = {
+      sub: user._id.toString(),
+      role: user.role,
+      hospital: user.hospital?.toString(),
+    };
+    return next();
+  } catch (error) {
+    console.error("Socket account authentication failed", {
+      name: error?.name || "Error",
+      ...(error?.code !== undefined ? { code: error.code } : {}),
+    });
+    return next(new Error("Socket authentication is temporarily unavailable."));
   }
 });
 io.on("connection", (socket) => {
   socket.join(socket.user.sub);
   socket.join("availability");
-  if (["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"].includes(socket.user.role)) socket.join("staff");
+  if (["staff_admin", "admin", "super_admin", "hospital_admin"].includes(socket.user.role)) socket.join("staff");
+  if (socket.user.role === "receptionist" && socket.user.hospital) socket.join(`hospital:${socket.user.hospital}`);
 });
 app.disable("x-powered-by");
 app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
@@ -68,7 +93,12 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(express.json({ limit: "20kb" }));
+app.use(express.json({
+  limit: "20kb",
+  verify(request, _response, buffer) {
+    if (request.originalUrl.split("?")[0] === "/api/payments/webhook") request.rawBody = Buffer.from(buffer);
+  },
+}));
 app.use("/api", rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: "draft-7", legacyHeaders: false }));
 
 app.get("/", (_request, response) => response.send("Hospital Appointment Backend Running"));
@@ -92,9 +122,11 @@ app.use("/api/newsletter", newsletterRouter);
 app.use("/api/medical-records", medicalRecordsRouter);
 app.use("/api/reviews", reviewsRouter);
 app.use("/api/admin", adminRouter);
+app.use("/api/reception", receptionRouter);
 app.use("/api/emergency", emergencyRouter);
 app.use("/api/family", familyRouter);
 app.use("/api/patients", patientsRouter);
+app.use("/api/beds", bedsRouter);
 app.use(notFound);
 app.use(errorHandler);
 

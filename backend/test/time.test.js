@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hospitalClock, isPastSlot } from "../src/time.js";
+import { hospitalClock, isPastSlot } from "../src/helpers/time.js";
 
 test("hospital clock formats dates and times in the configured time zone", () => {
   const instant = new Date("2026-01-02T03:04:00.000Z");
