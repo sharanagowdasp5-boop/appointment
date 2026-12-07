@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Appointment, Doctor, DoctorAvailability, MedicalAccessLog, Notification, Patient, Payment, User } from "../models.js";
+import { Appointment, AuditLog, Doctor, DoctorAvailability, MedicalAccessLog, Notification, Patient, Payment, User } from "../models.js";
 import { AppError, asyncHandler, authorize, objectId, requireAuth, requirePatient, validate } from "../middleware.js";
 import { hospitalClock, isPastSlot } from "../time.js";
 import { publishAppointmentUpdate } from "../appointment-events.js";
 import { cancelUnpaidAppointmentPayments } from "../payment-events.js";
 import { appointmentTransitions, rescheduleHistory, transitionUpdate } from "../appointment-workflow.js";
+import { activeQueueStatuses, allocateQueueToken, claimQueueForConsultation, findNextCallableAppointment, getQueueSnapshot, notifyQueueApproachingPatients, publishClinicQueueUpdate, releaseQueueConsultation, setQueuePaused } from "../clinic-queue.js";
 
 const router = Router();
 const atMidnightUtc = (value) => new Date(`${value}T00:00:00.000Z`);
@@ -66,6 +67,11 @@ const followUpSchema = z.object({
   date: daySchema,
   slot: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   reasonForVisit: z.string().trim().max(1000).optional(),
+}).strict();
+const queuePauseSchema = z.object({ isPaused: z.boolean() }).strict();
+const prioritySchema = z.object({
+  priority: z.enum(["normal", "urgent", "emergency"]),
+  reason: z.string().trim().min(2).max(500),
 }).strict();
 const populateAppointment = [
   { path: "doctor", select: "name speciality image fees hospital department", populate: [{ path: "hospital", select: "name timeZone" }, { path: "department", select: "name" }] },
@@ -151,6 +157,121 @@ router.get("/me", validate(listQuerySchema, "query"), asyncHandler(async (reques
   return response.json({ appointments, page, pageSize, total, totalPages: Math.ceil(total / pageSize) });
 }));
 
+router.get("/queue/today", authorize("doctor"), asyncHandler(async (request, response) => {
+  const doctor = await doctorProfile(request, true);
+  const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
+  const date = atMidnightUtc(hospitalClock(timeZone).date);
+  const queue = await getQueueSnapshot(doctor._id, date, doctor.averageConsultationMinutes || 15);
+  await notifyQueueApproachingPatients(queue.appointments, request.app.locals.io, date, timeZone, queue.isPaused);
+  return response.json({
+    queue: {
+      ...queue,
+      nextCallableAppointmentId: !queue.isPaused && !queue.currentServing
+        ? findNextCallableAppointment(queue, timeZone)?.appointmentId || null
+        : null,
+      appointments: queue.appointments.map(({ patientUserId, ...appointment }) => appointment),
+    },
+  });
+}));
+
+router.patch("/queue/today", authorize("doctor"), validate(queuePauseSchema), asyncHandler(async (request, response) => {
+  const doctor = await doctorProfile(request, true);
+  const date = atMidnightUtc(hospitalClock(doctor.hospital?.timeZone || "Asia/Kolkata").date);
+  await setQueuePaused(doctor._id, date, request.body.isPaused);
+  const queue = await publishClinicQueueUpdate(doctor._id, date, request.app.locals.io, doctor.averageConsultationMinutes || 15, doctor.hospital?.timeZone || "Asia/Kolkata");
+  return response.json({
+    queue: {
+      ...queue,
+      nextCallableAppointmentId: !queue.isPaused && !queue.currentServing
+        ? findNextCallableAppointment(queue, doctor.hospital?.timeZone || "Asia/Kolkata")?.appointmentId || null
+        : null,
+      appointments: queue.appointments.map(({ patientUserId, ...appointment }) => appointment),
+    },
+  });
+}));
+
+router.post("/queue/today/call-next", authorize("doctor"), asyncHandler(async (request, response) => {
+  const doctor = await doctorProfile(request, true);
+  const date = atMidnightUtc(hospitalClock(doctor.hospital?.timeZone || "Asia/Kolkata").date);
+  const queue = await getQueueSnapshot(doctor._id, date, doctor.averageConsultationMinutes || 15);
+  if (queue.isPaused) throw new AppError(409, "Resume the clinic queue before calling the next patient.");
+  if (queue.currentServing) throw new AppError(409, "Complete the current consultation before calling the next patient.");
+  const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
+  const next = findNextCallableAppointment(queue, timeZone);
+  if (!next) throw new AppError(409, "There are no checked-in patients ready to be called.");
+  const appointment = await changeAppointmentStatus(request, next.appointmentId, "in-consultation", undefined, doctor);
+  const updatedQueue = await getQueueSnapshot(doctor._id, date, doctor.averageConsultationMinutes || 15);
+  return response.json({
+    appointment: await Appointment.findById(appointment._id).populate(populateAppointment),
+    queue: {
+      ...updatedQueue,
+      nextCallableAppointmentId: null,
+      appointments: updatedQueue.appointments.map(({ patientUserId, ...entry }) => entry),
+    },
+  });
+}));
+
+router.get("/:id/queue", authorize("patient"), asyncHandler(async (request, response) => {
+  if (!request.patient) throw new AppError(403, "A patient profile is required.");
+  const id = objectId.safeParse(request.params.id);
+  if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
+  const appointment = await Appointment.findOne({ _id: id.data, patient: request.patient._id });
+  if (!appointment) throw new AppError(404, "Appointment was not found.");
+  if (!activeQueueStatuses.includes(appointment.status)) throw new AppError(409, "Live queue tracking is available for active appointments only.");
+  const doctor = await Doctor.findById(appointment.doctor).select("averageConsultationMinutes");
+  const queue = await getQueueSnapshot(appointment.doctor, appointment.date, doctor?.averageConsultationMinutes || 15);
+  const ownEntry = queue.appointments.find((item) => item.appointmentId === appointment._id.toString());
+  if (!ownEntry) throw new AppError(404, "Queue details were not found for this appointment.");
+  const { patientUserId, ...entry } = ownEntry;
+  return response.json({
+    queue: {
+      ...entry,
+      date: queue.date,
+      currentServing: queue.currentServing,
+      isPaused: queue.isPaused,
+      averageConsultationMinutes: queue.averageConsultationMinutes,
+    },
+  });
+}));
+
+router.patch("/:id/priority", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin"), validate(prioritySchema), asyncHandler(async (request, response) => {
+  const id = objectId.safeParse(request.params.id);
+  if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
+  const filter = { _id: id.data };
+  let doctor = null;
+  if (request.user.role === "doctor") {
+    doctor = await doctorProfile(request, true);
+    filter.doctor = doctor._id;
+  }
+  const appointment = await Appointment.findOne({ ...filter, status: { $in: ["confirmed", "checked-in", "in-consultation"] } });
+  if (!appointment) throw new AppError(404, "An active appointment was not found.");
+  const updated = await Appointment.findOneAndUpdate(
+    { ...filter, status: appointment.status },
+    {
+      $set: { priority: request.body.priority },
+    },
+    { new: true, runValidators: true },
+  );
+  if (!updated) throw new AppError(409, "This appointment changed. Refresh and try again.");
+  await AuditLog.create({
+    actor: request.user._id,
+    action: "appointment.queue_priority_updated",
+    resourceType: "Appointment",
+    resourceId: updated._id,
+    metadata: { priority: request.body.priority, reason: request.body.reason },
+  });
+  const assignedDoctor = doctor || await Doctor.findById(updated.doctor).populate("hospital", "timeZone");
+  await publishAppointmentUpdate(updated, {
+    io: request.app.locals.io,
+    title: "Queue priority updated",
+    message: `Your clinic queue priority was updated by authorized medical staff.`,
+    action: "priority",
+  });
+  const queueDate = atMidnightUtc(updated.date.toISOString().slice(0, 10));
+  await publishClinicQueueUpdate(updated.doctor, queueDate, request.app.locals.io, assignedDoctor?.averageConsultationMinutes || 15, assignedDoctor?.hospital?.timeZone || "Asia/Kolkata");
+  return response.json({ appointment: await Appointment.findById(updated._id).populate(populateAppointment) });
+}));
+
 router.get("/:id/details", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(async (request, response) => {
   const id = objectId.safeParse(request.params.id);
   if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
@@ -218,6 +339,7 @@ router.post("/", requirePatient, validate(bookingSchema), asyncHandler(async (re
   const activeSlotKey = `${doctor._id.toString()}:${date.toISOString().slice(0, 10)}:${slot}`;
   let appointment;
   try {
+    const queueToken = await allocateQueueToken(doctor._id, date);
     appointment = await Appointment.create({
       _id: appointmentId,
       patient: request.patient._id,
@@ -240,6 +362,7 @@ router.post("/", requirePatient, validate(bookingSchema), asyncHandler(async (re
           : {}),
       },
       priority: "normal",
+      queueToken,
       amount: doctor.fees,
       paymentMethod,
       paymentStatus: paymentMethod === "cash-at-hospital" ? "pending" : "unpaid",
@@ -274,6 +397,7 @@ router.post("/", requirePatient, validate(bookingSchema), asyncHandler(async (re
     message: `Your visit with ${doctor.name} was requested for ${request.body.date} at ${slot}.`,
     action: "created",
   });
+  await publishClinicQueueUpdate(doctor._id, date, request.app.locals.io, doctor.averageConsultationMinutes || 15, doctor.hospital?.timeZone || "Asia/Kolkata");
   return response.status(201).json({ appointment: await Appointment.findById(appointment._id).populate(populateAppointment) });
 }));
 
@@ -306,16 +430,30 @@ async function changeAppointmentStatus(request, id, status, reason, doctor) {
     throw new AppError(400, "A patient can only be marked as a no-show after the appointment start time.");
   }
 
+  let queueClaimed = false;
+  if (status === "in-consultation") {
+    const timeZone = assignedDoctor?.hospital?.timeZone || "Asia/Kolkata";
+    const queue = await getQueueSnapshot(appointment.doctor, appointment.date, assignedDoctor?.averageConsultationMinutes || 15);
+    if (queue.currentServing || findNextCallableAppointment(queue, timeZone)?.appointmentId !== appointment._id.toString()) {
+      throw new AppError(409, "Call patients in queue order after their appointment time.");
+    }
+    await claimQueueForConsultation(appointment.doctor, appointment.date, appointment._id);
+    queueClaimed = true;
+  }
   const updated = await Appointment.findOneAndUpdate(
     { ...filter, status: appointment.status },
     transitionUpdate(status, request.user._id, reason),
     { new: true, runValidators: true },
   );
-  if (!updated) throw new AppError(409, "This appointment changed. Refresh and try again.");
+  if (!updated) {
+    if (queueClaimed) await releaseQueueConsultation(appointment.doctor, appointment.date, appointment._id);
+    throw new AppError(409, "This appointment changed. Refresh and try again.");
+  }
   if (["rejected", "cancelled", "no-show"].includes(status)) {
     await releaseSlot(updated.doctor, updated.date, updated.slot, updated._id);
     await cancelUnpaidAppointmentPayments(updated._id, request.user._id, `Appointment ${status}.`);
   }
+  if (status === "completed") await releaseQueueConsultation(updated.doctor, updated.date, updated._id);
   const titles = {
     confirmed: "Appointment confirmed",
     rejected: "Appointment declined",
@@ -332,6 +470,7 @@ async function changeAppointmentStatus(request, id, status, reason, doctor) {
     message: `Your appointment for ${updated.date.toISOString().slice(0, 10)} at ${updated.slot} is now ${status.replaceAll("-", " ")}.${reasonMessage}`,
     action: status,
   });
+  await publishClinicQueueUpdate(updated.doctor, updated.date, request.app.locals.io, assignedDoctor?.averageConsultationMinutes || 15, assignedDoctor?.hospital?.timeZone || "Asia/Kolkata");
   return updated;
 }
 
@@ -378,6 +517,7 @@ router.patch("/:id/cancel", authorize("patient", "doctor", "staff_admin", "admin
     message: `Your appointment for ${updated.date.toISOString().slice(0, 10)} has been cancelled.${reasonMessage}`,
     action: "cancelled",
   });
+  await publishClinicQueueUpdate(updated.doctor, updated.date, request.app.locals.io, assignedDoctor?.averageConsultationMinutes || 15, assignedDoctor?.hospital?.timeZone || "Asia/Kolkata");
   return response.json({ appointment: await Appointment.findById(updated._id).populate(populateAppointment) });
 }));
 
@@ -423,6 +563,13 @@ router.patch("/:id/reschedule", authorize("patient", "doctor"), validate(z.objec
     const alternatives = await findAlternativeSlots(appointment.doctor, timeZone, request.body.date);
     throw new AppError(409, "That time is no longer available. Choose one of these openings or check another date.", { alternatives });
   }
+  let nextQueueToken;
+  try {
+    nextQueueToken = await allocateQueueToken(appointment.doctor, nextDate);
+  } catch (error) {
+    await releaseSlot(appointment.doctor, nextDate, nextSlot, appointment._id);
+    throw error;
+  }
   const oldDate = appointment.date;
   const oldSlot = appointment.slot;
   const updated = await Appointment.findOneAndUpdate(
@@ -431,8 +578,10 @@ router.patch("/:id/reschedule", authorize("patient", "doctor"), validate(z.objec
       $set: {
         date: nextDate,
         slot: nextSlot,
+        queueToken: nextQueueToken,
         activeSlotKey: `${appointment.doctor.toString()}:${request.body.date}:${nextSlot}`,
       },
+      $unset: { queueApproachingNotifiedAt: 1 },
       $push: {
         statusHistory: rescheduleHistory(appointment.status, request.user._id, oldDate, oldSlot, nextDate, nextSlot),
       },
@@ -451,6 +600,10 @@ router.patch("/:id/reschedule", authorize("patient", "doctor"), validate(z.objec
     action: "rescheduled",
     previousDate: oldDate,
   });
+  await publishClinicQueueUpdate(updated.doctor, oldDate, request.app.locals.io, doctor.averageConsultationMinutes || 15, timeZone);
+  if (oldDate.valueOf() !== nextDate.valueOf()) {
+    await publishClinicQueueUpdate(updated.doctor, nextDate, request.app.locals.io, doctor.averageConsultationMinutes || 15, timeZone);
+  }
   return response.json({ appointment: await Appointment.findById(updated._id).populate(populateAppointment) });
 }));
 
@@ -476,6 +629,7 @@ router.post("/:id/follow-up", authorize("doctor"), validate(followUpSchema), asy
   }
   let followUp;
   try {
+    const queueToken = await allocateQueueToken(doctor._id, date);
     followUp = await Appointment.create({
       _id: followUpId,
       patient: original.patient,
@@ -487,6 +641,7 @@ router.post("/:id/follow-up", authorize("doctor"), validate(followUpSchema), asy
       visitType: original.visitType,
       reasonForVisit: request.body.reasonForVisit || "Follow-up visit",
       priority: "normal",
+      queueToken,
       amount: doctor.fees,
       status: "pending",
       followUpOf: original._id,
@@ -508,6 +663,7 @@ router.post("/:id/follow-up", authorize("doctor"), validate(followUpSchema), asy
     message: `Your doctor requested a follow-up for ${request.body.date} at ${request.body.slot}.`,
     action: "created",
   });
+  await publishClinicQueueUpdate(doctor._id, date, request.app.locals.io, doctor.averageConsultationMinutes || 15, doctor.hospital?.timeZone || "Asia/Kolkata");
   return response.status(201).json({ appointment: await Appointment.findById(followUp._id).populate(populateAppointment) });
 }));
 

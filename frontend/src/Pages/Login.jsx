@@ -60,12 +60,13 @@ const phoneCountries = [
 ];
 
 export default function Login() {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [isRegister, setIsRegister] = useState(searchParams.get("mode") === "register");
   const [isAdminLogin, setIsAdminLogin] = useState(searchParams.get("mode") === "admin");
   const [phoneCountry, setPhoneCountry] = useState("IN");
   const [form, setForm] = useState({ role: "patient", name: "", email: "", password: "", phone: "", age: "", gender: "", speciality: "", degree: "", experience: "", fees: "", licenseNumber: "" });
-  const [error, setError] = useState("");
+  const [error, setError] = useState(location.state?.sessionExpired ? "Your session expired. Please sign in again." : "");
   const [specializations, setSpecializations] = useState([]);
   const [specializationError, setSpecializationError] = useState("");
   const [doctorImageFile, setDoctorImageFile] = useState(null);
@@ -73,7 +74,6 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const { setUser } = useApp();
   const navigate = useNavigate();
-  const location = useLocation();
   const logoVariant = isAdminLogin ? "admin" : isRegister ? form.role : "brand";
   const logoLabel = isAdminLogin ? "admin portal" : isRegister ? `${form.role} portal` : "care";
 

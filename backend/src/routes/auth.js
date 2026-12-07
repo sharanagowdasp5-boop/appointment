@@ -14,6 +14,9 @@ const credentials = z.object({
   email: z.string().email().max(254).transform((value) => value.toLowerCase().trim()),
   password: z.string().min(8).max(128),
 });
+const ADMIN_ROLES = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"];
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
 const phone = z.string().trim().min(7).max(30);
 export const patientRegistrationSchema = credentials.extend({
   role: z.literal("patient"),
@@ -41,7 +44,14 @@ const profileSchema = z.object({
 }).strict().refine((value) => Object.keys(value).length > 0, "Provide at least one profile field to update.");
 
 function issueToken(user) {
-  return jwt.sign({ sub: user._id.toString(), role: user.role }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || "1d" });
+  const expiresIn = ADMIN_ROLES.includes(user.role)
+    ? (process.env.ADMIN_JWT_EXPIRES_IN || "2h")
+    : (process.env.JWT_EXPIRES_IN || "1d");
+  return jwt.sign(
+    { sub: user._id.toString(), role: user.role, tokenVersion: user.tokenVersion || 0 },
+    process.env.JWT_SECRET,
+    { expiresIn },
+  );
 }
 
 function publicUser(user) {
@@ -88,10 +98,25 @@ router.post("/register", registrationLimit, receiveDoctorImage, validate(registr
 }));
 
 router.post("/login", loginLimit, validate(credentials), asyncHandler(async (request, response) => {
-  const user = await User.findOne({ email: request.body.email }).select("+passwordHash");
-  if (!user || !user.isActive || !(await bcrypt.compare(request.body.password, user.passwordHash))) {
+  const user = await User.findOne({ email: request.body.email }).select("+passwordHash +failedLoginAttempts +lockedUntil +tokenVersion");
+  if (!user || !user.isActive) {
     throw new AppError(401, "Email or password is incorrect.");
   }
+  if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+    throw new AppError(423, "This account is temporarily locked after repeated failed login attempts.");
+  }
+  if (!(await bcrypt.compare(request.body.password, user.passwordHash))) {
+    user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+    if (user.failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
+      user.lockedUntil = new Date(Date.now() + LOGIN_LOCK_MS);
+    }
+    await user.save();
+    throw new AppError(401, "Email or password is incorrect.");
+  }
+  user.failedLoginAttempts = 0;
+  user.lockedUntil = null;
+  user.lastLoginAt = new Date();
+  await user.save();
   return response.json({ token: issueToken(user), user: publicUser(user) });
 }));
 

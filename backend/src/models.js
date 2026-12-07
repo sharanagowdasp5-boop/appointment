@@ -10,6 +10,10 @@ const userSchema = new Schema({
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ["patient", "doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"], default: "patient", required: true },
   isActive: { type: Boolean, default: true },
+  failedLoginAttempts: { type: Number, default: 0, select: false },
+  lockedUntil: { type: Date, default: null, select: false },
+  lastLoginAt: { type: Date, default: null, select: false },
+  tokenVersion: { type: Number, default: 0, select: false },
 }, options);
 
 const patientAddressSchema = new Schema({
@@ -116,6 +120,7 @@ const doctorSchema = new Schema({
   about: { type: String, maxlength: 2000 },
   fees: { type: Number, min: 0, default: 75 },
   rating: { type: Number, min: 0, max: 5, default: 0 },
+  averageConsultationMinutes: { type: Number, min: 5, max: 120, default: 15, validate: Number.isInteger },
   approvalStatus: { type: String, enum: ["pending", "approved", "rejected"], default: "approved", index: true },
   isActive: { type: Boolean, default: true, index: true },
 }, options);
@@ -131,6 +136,8 @@ const appointmentSchema = new Schema({
   visitType: { type: String, enum: ["in-person", "online"], default: "in-person" },
   reasonForVisit: { type: String, trim: true, maxlength: 1000 },
   priority: { type: String, enum: ["normal", "urgent", "emergency"], default: "normal" },
+  queueToken: { type: Number, min: 1, validate: Number.isInteger },
+  queueApproachingNotifiedAt: Date,
   patientDetails: {
     type: new Schema({
       fullName: { type: String, required: true, trim: true, maxlength: 80 },
@@ -178,6 +185,20 @@ const appointmentSchema = new Schema({
   notes: { type: String, maxlength: 500, select: false },
 }, options);
 appointmentSchema.index({ patient: 1, date: -1 });
+appointmentSchema.index({ doctor: 1, date: 1, status: 1 });
+appointmentSchema.index(
+  { doctor: 1, date: 1, queueToken: 1 },
+  { unique: true, partialFilterExpression: { queueToken: { $type: "number" } } },
+);
+
+const clinicQueueSchema = new Schema({
+  doctor: { type: Schema.Types.ObjectId, ref: "Doctor", required: true },
+  date: { type: Date, required: true },
+  lastToken: { type: Number, min: 0, default: 0, validate: Number.isInteger },
+  isPaused: { type: Boolean, default: false },
+  currentAppointment: { type: Schema.Types.ObjectId, ref: "Appointment", default: null },
+}, options);
+clinicQueueSchema.index({ doctor: 1, date: 1 }, { unique: true });
 
 const availabilitySchema = new Schema({
   doctor: { type: Schema.Types.ObjectId, ref: "Doctor", required: true },
@@ -331,6 +352,7 @@ export const Hospital = mongoose.models.Hospital || model("Hospital", hospitalSc
 export const Department = mongoose.models.Department || model("Department", departmentSchema);
 export const Specialization = mongoose.models.Specialization || model("Specialization", specializationSchema);
 export const Appointment = mongoose.models.Appointment || model("Appointment", appointmentSchema);
+export const ClinicQueue = mongoose.models.ClinicQueue || model("ClinicQueue", clinicQueueSchema);
 export const Availability = mongoose.models.Availability || model("Availability", availabilitySchema, "doctoravailabilities");
 export const DoctorAvailability = Availability;
 export const Payment = mongoose.models.Payment || model("Payment", paymentSchema);

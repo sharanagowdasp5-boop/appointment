@@ -1,7 +1,0 @@
-$kind: http-request
-method: PATCH
-url: '{{baseUrl}}/api/appointments/:id/complete'
-order: 5000
-pathVariables:
-  - key: id
-    value: '{{appointmentId}}'

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { Appointment, Doctor, DoctorAvailability, Notification, Patient, User } from "../src/models.js";
+import { Appointment, ClinicQueue, Doctor, DoctorAvailability, Notification, Patient, User } from "../src/models.js";
 import { errorHandler } from "../src/middleware.js";
 import appointmentsRouter from "../src/routes/appointments.js";
 import { hospitalClock } from "../src/time.js";
@@ -26,6 +26,8 @@ test("concurrent booking requests cannot reserve the same slot twice", async (co
   let slotReserved = false;
   let createdAppointments = 0;
   const persistedAppointments = new Map();
+  let lastQueueToken = 0;
+  const queueState = { isPaused: false };
 
   context.mock.method(User, "findById", async (id) => ({ _id: id, role: "patient", isActive: true }));
   context.mock.method(Patient, "findOne", async () => ({ _id: patientId, user: patientUserId }));
@@ -52,6 +54,26 @@ test("concurrent booking requests cannot reserve the same slot twice", async (co
     select() { return this; },
     limit: async () => [],
   }));
+  context.mock.method(ClinicQueue, "findOneAndUpdate", async (_filter, update) => {
+    if (update.$inc?.lastToken) lastQueueToken += update.$inc.lastToken;
+    return { ...queueState, lastToken: lastQueueToken };
+  });
+  context.mock.method(ClinicQueue, "findOne", async () => queueState);
+  context.mock.method(Appointment, "find", (filter) => {
+    const result = filter.$or
+      ? []
+      : [...persistedAppointments.values()].filter((appointment) => (
+        appointment.doctor === filter.doctor
+        && appointment.date.valueOf() === filter.date.valueOf()
+        && filter.status.$in.includes(appointment.status)
+      ));
+    return {
+      sort() { return this; },
+      select() { return this; },
+      populate() { return this; },
+      then(resolve, reject) { return Promise.resolve(result).then(resolve, reject); },
+    };
+  });
   context.mock.method(Appointment, "create", async (data) => {
     createdAppointments += 1;
     const appointment = { paymentStatus: "unpaid", ...data };

@@ -102,7 +102,7 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `GET` | `/api/emergency/requests/me` | Current user’s emergency request history |
 | `GET`, `PATCH` | `/api/emergency/requests`, `/api/emergency/requests/:id/status` | Staff-only emergency queue and validated status transitions |
 | `GET`, `POST`, `DELETE` | `/api/family` | Patient-owned family contact profiles |
-| `GET`, `PATCH` | `/api/doctors/me` | Doctor profile |
+| `GET`, `PATCH` | `/api/doctors/me` | Doctor profile, including the configurable average consultation duration (5–120 minutes) |
 | `GET` | `/api/doctors/me/dashboard` | Doctor-only all-time appointment/payment aggregates and seven-day appointment counts |
 | `GET` | `/api/doctors/me/reviews` | Doctor’s latest patient reviews and total review count |
 | `POST` | `/api/doctors/me/image` | Doctor uploads their own JPEG, PNG, or WebP profile image (5 MB max) |
@@ -111,6 +111,11 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `POST` | `/api/newsletter`, `/api/newsletter/unsubscribe` | Save an opted-in newsletter address or remove its subscription (rate limited) |
 | `POST` | `/api/appointments` | Patient requests a slot |
 | `GET` | `/api/appointments/me` | Paginated appointments with status, date, patient, and search filters |
+| `GET` | `/api/appointments/queue/today` | Assigned doctor’s persistent daily queue, serving token, position, and wait estimates |
+| `PATCH` | `/api/appointments/queue/today` | Doctor pauses or resumes today’s queue with `{ "isPaused": true }` |
+| `POST` | `/api/appointments/queue/today/call-next` | Doctor calls the highest-priority checked-in patient when the queue is active |
+| `GET` | `/api/appointments/:id/queue` | Patient-only live status for their own active appointment |
+| `PATCH` | `/api/appointments/:id/priority` | Doctor or authorized clinical admin records normal/urgent/emergency triage with a reason |
 | `GET`, `POST` | `/api/patients/me/addresses` | Patient-owned saved addresses for appointment booking |
 | `PATCH`, `DELETE` | `/api/patients/me/addresses/:addressId` | Update or remove one of the patient’s saved addresses |
 | `GET` | `/api/appointments/:id/details` | Assigned doctor or authorized staff views appointment details and permitted patient history |
@@ -140,6 +145,7 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `POST` | `/api/reviews` | Patient review for a completed visit |
 | `GET` | `/api/admin/analytics`, `/api/admin/users`, `/api/admin/doctors`, `/api/admin/specializations`, `/api/admin/hospitals`, `/api/admin/newsletter` | Admin analytics, accounts, clinicians, contact settings, and saved newsletter subscriptions |
 | `GET` | `/api/admin/bed-availability` | Protected bed capacity and occupancy summary for configured hospitals |
+| `GET` | `/api/admin/queues/live?date=YYYY-MM-DD` | Authorized staff overview of active daily queues across clinics |
 | `PATCH` | `/api/admin/hospitals/:id/beds` | Update validated total, occupied, ICU, and emergency bed counts; changes are audited |
 | `GET`, `POST` | `/api/admin/patients` | Search/paginate patient profiles or create a patient account |
 | `GET` | `/api/admin/patients/:id` | Audited patient profile with appointment and payment history |
@@ -153,7 +159,7 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `POST` | `/api/admin/doctors/:id/image` | Authorized admin uploads a doctor profile image (5 MB max) |
 | `PATCH` | `/api/admin/users/:id/status` | Admin activates/deactivates a user |
 
-All API responses use JSON. Validation errors return `400`; unauthenticated requests return `401`; role/ownership failures return `403`; missing resources return `404`; duplicate account or slot conflicts return `409`. Appointment slots are reserved atomically and protected by a unique active-slot index. Rejections, cancellations, and no-shows release the slot and cancel pending payment records; payments already verified as paid remain recorded and may require an authorized refund. Cash at Hospital stays pending until an authorized receptionist or staff member records collection. Appointment status and reschedule history is stored with each appointment.
+All API responses use JSON. Validation errors return `400`; unauthenticated requests return `401`; role/ownership failures return `403`; missing resources return `404`; duplicate account or slot conflicts return `409`. Appointment slots are reserved atomically and protected by a unique active-slot index. Rejections, cancellations, and no-shows release the slot and cancel pending payment records; payments already verified as paid remain recorded and may require an authorized refund. Cash at Hospital stays pending until an authorized receptionist or staff member records collection. Appointment status and reschedule history is stored with each appointment. Clinic queue tokens are allocated atomically per doctor and calendar date, persist on appointment records, and are protected by a unique index. Queue order honors clinically recorded priority, then scheduled slot and token; only checked-in patients (and the current consultation) count toward wait estimates. Estimates are calculated from the doctor’s configured average duration and are hidden while the queue is paused. Queue changes publish authenticated Socket.IO events with the existing polling fallback, and patients receive in-app notifications when their turn approaches. No SMS or WhatsApp provider is configured, so external delivery is not claimed.
 
 Patient management records access to patient lists, profiles, exports, updates, and account status changes in `AuditLog`. The CSV export excludes medical-record contents and protects spreadsheet formula-like values. Patient accounts are deactivated rather than permanently deleted so appointment and audit history remain intact. Admin appointment status changes follow `pending → confirmed → checked-in → in-consultation → completed`; pending appointments may instead be rejected or cancelled, and confirmed appointments may be cancelled.
 

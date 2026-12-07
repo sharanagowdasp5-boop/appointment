@@ -34,7 +34,13 @@ try {
   if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
     const email = process.env.ADMIN_EMAIL.toLowerCase();
     const existing = await User.findOne({ email });
-    if (!existing) await User.create({ name: process.env.ADMIN_NAME || "MediBook Admin", email, role: "admin", passwordHash: await bcrypt.hash(process.env.ADMIN_PASSWORD, 12) });
+    if (!existing) {
+      const password = process.env.ADMIN_PASSWORD;
+      if (password.length < 16 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+        throw new Error("ADMIN_PASSWORD must be at least 16 characters and include uppercase, lowercase, a number, and a symbol.");
+      }
+      await User.create({ name: process.env.ADMIN_NAME || "MediBook Admin", email, role: "admin", passwordHash: await bcrypt.hash(password, 12) });
+    }
   }
 
   const directory = [

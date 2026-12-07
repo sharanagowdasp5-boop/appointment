@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AppError } from "../src/middleware.js";
-import { isSupportedDoctorImage, uploadDoctorImage } from "../src/doctor-images.js";
+import { cloudinaryUploadError, isSupportedDoctorImage, uploadDoctorImage } from "../src/doctor-images.js";
 
 test("doctor profile uploads accept image signatures matching JPEG, PNG, or WebP MIME types", () => {
   assert.equal(isSupportedDoctorImage({
@@ -49,4 +49,13 @@ test("doctor image uploads report missing Cloudinary credentials without contact
       && error.status === 503
       && error.message.includes("Cloudinary credentials"),
   );
+});
+
+test("Cloudinary authentication and cloud-name failures return actionable configuration errors", () => {
+  assert.equal(cloudinaryUploadError({ http_code: 401 }).status, 503);
+  assert.match(cloudinaryUploadError({ http_code: 401 }).message, /credentials/);
+  assert.equal(cloudinaryUploadError({ http_code: 404 }).status, 503);
+  assert.match(cloudinaryUploadError({ http_code: 404 }).message, /CLOUDINARY_CLOUD_NAME/);
+  assert.equal(cloudinaryUploadError({ http_code: 500 }).status, 502);
+  assert.equal(cloudinaryUploadError({ http_code: 500 }).message, "The profile image could not be stored securely.");
 });

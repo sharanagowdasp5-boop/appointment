@@ -23,13 +23,14 @@ const bedInventoryFields = [
 ];
 const adminSectionLinks = [
   ["admin-overview", "Overview"],
+  ["admin-queues", "Live queues"],
   ["admin-payments", "Payments"],
   ["admin-emergencies", "Emergencies"],
   ["admin-beds", "Beds"],
   ["admin-appointments", "Appointments"],
   ["admin-locations", "Care team"],
   ["admin-patients", "Patients"],
-  ["admin-medical-records", "Medical-record audit"],
+  ["admin-medical-records", "Medical-record storage"],
 ];
 
 function bedFormValues(inventory) {
@@ -99,6 +100,9 @@ export default function StaffDashboard() {
   const [patientDetails, setPatientDetails] = useState(null);
   const [patientForm, setPatientForm] = useState({ name: "", email: "", phone: "", password: "" });
   const [adminAppointments, setAdminAppointments] = useState([]);
+  const [adminQueues, setAdminQueues] = useState([]);
+  const [adminQueueError, setAdminQueueError] = useState("");
+  const [adminQueuesUpdatedAt, setAdminQueuesUpdatedAt] = useState(null);
   const [adminPayments, setAdminPayments] = useState([]);
   const [paymentSummary, setPaymentSummary] = useState(null);
   const [paymentFilter, setPaymentFilter] = useState("");
@@ -151,10 +155,10 @@ export default function StaffDashboard() {
       if (isAdmin) {
         const adminRequests = [
           api("/admin/analytics"), api("/admin/hospitals"), api("/departments"), api("/admin/doctors"), api("/admin/users"), api("/admin/specializations"), api("/admin/newsletter"),
-          api("/admin/patients?page=1&pageSize=10"), api("/admin/appointments?page=1&pageSize=10"), api("/admin/payments?page=1&pageSize=25"),
+          api("/admin/patients?page=1&pageSize=10"), api("/admin/appointments?page=1&pageSize=10"), api("/admin/payments?page=1&pageSize=25"), api("/admin/queues/live").catch((requestError) => ({ error: requestError.message, queues: [] })),
         ];
         if (canManageMedicalRecords) adminRequests.push(api("/admin/medical-records/overview"));
-        const [stats, hospitalData, departmentData, doctorData, userData, specializationData, newsletterData, patientData, appointmentData, paymentData, recordOverview] = await Promise.all(adminRequests);
+        const [stats, hospitalData, departmentData, doctorData, userData, specializationData, newsletterData, patientData, appointmentData, paymentData, queueData, recordOverview] = await Promise.all(adminRequests);
         setAnalytics(stats);
         setHospitals(hospitalData.hospitals || []);
         setDepartments(departmentData.departments || []);
@@ -168,6 +172,12 @@ export default function StaffDashboard() {
         setAppointmentPage({ page: appointmentData.page, pageSize: appointmentData.pageSize, total: appointmentData.total, totalPages: appointmentData.totalPages });
         setAdminPayments(paymentData.payments || []);
         setPaymentSummary(paymentData.summary || null);
+        if (queueData.error) setAdminQueueError(queueData.error);
+        else {
+          setAdminQueues(queueData.queues || []);
+          setAdminQueueError("");
+          setAdminQueuesUpdatedAt(new Date());
+        }
         if (canManageMedicalRecords) {
           setMedicalRecordOverview(recordOverview);
           setMedicalRecordError("");
@@ -665,6 +675,34 @@ export default function StaffDashboard() {
               ["Revenue received (INR)", `₹${analytics?.metrics.revenue?.toLocaleString("en-IN") ?? "—"}`, "₹"],
             ].map(([label, value, icon]) => <div className="metric-card" key={label}><span>{icon}</span><small>{label}</small><strong>{value ?? "—"}</strong></div>)}
           </div>
+          <section className="staff-card live-queue-admin-card" id="admin-queues">
+            <div className="staff-section-heading">
+              <div><h2>Live clinic queues</h2><p>Current tokens, patient flow, and pause status across active clinics. Last synced {adminQueuesUpdatedAt ? adminQueuesUpdatedAt.toLocaleTimeString() : "not yet"}.</p></div>
+              <button type="button" className="subtle-button" onClick={() => refresh()}>Refresh</button>
+            </div>
+            {adminQueueError && <p className="inline-error" role="alert">Live queues could not be loaded: {adminQueueError}</p>}
+            {!adminQueueError && adminQueues.length ? <div className="live-queue-admin-list">
+              {adminQueues.map(({ doctor: clinician, queue }) => (
+                <article className="live-queue-admin-doctor" key={`${clinician.id}-${queue.date}`}>
+                  <div className="live-queue-admin-heading">
+                    <span><strong>{clinician.name}</strong><small>{clinician.speciality} · {clinician.hospital}</small></span>
+                    <span className={queue.isPaused ? "queue-live-paused" : "queue-live-active"}>{queue.isPaused ? "Paused" : "Active"}</span>
+                  </div>
+                  <div className="live-queue-admin-stats">
+                    <span><small>Now serving</small><strong>{queue.currentServing?.queueToken ? `#${queue.currentServing.queueToken}` : "Not started"}</strong></span>
+                    <span><small>Waiting</small><strong>{queue.waitingCount}</strong></span>
+                    <span><small>Scheduled</small><strong>{queue.scheduledCount}</strong></span>
+                  </div>
+                  <div className="live-queue-admin-patients">
+                    {queue.appointments.map((item) => <div key={item.appointmentId}>
+                      <span><strong>#{item.queueToken ?? "—"} · {item.patientName}</strong><small>{item.slot} · {item.status.replaceAll("-", " ")} · {item.patientsAhead} ahead</small></span>
+                      <span>{item.estimatedWaitMinutes == null ? "Paused" : `~${item.estimatedWaitMinutes} min`}</span>
+                    </div>)}
+                  </div>
+                </article>
+              ))}
+            </div> : !adminQueueError && <p className="muted-copy">No active clinic queues were found for today.</p>}
+          </section>
           <section className="staff-card payment-management-card" id="admin-payments">
             <div className="staff-section-heading">
               <div><h2>Payments, cash collection & refunds</h2><p>Online payment states are provider-verified. Cash is marked paid only by authorized reception or admin staff.</p></div>
@@ -698,7 +736,7 @@ export default function StaffDashboard() {
           </Suspense>
           {canManageMedicalRecords && <section className="staff-card medical-record-admin-card" id="admin-medical-records">
             <div className="staff-section-heading">
-              <div><h2>Medical-record storage & access audit</h2><p>Monitor storage and access events without exposing clinical record contents.</p></div>
+              <div><h2>Medical-record storage</h2><p>Monitor storage usage and retention without exposing clinical record contents.</p></div>
               <button type="button" className="subtle-button" onClick={() => refresh()}>Refresh</button>
             </div>
             {medicalRecordError && <p className="inline-error" role="alert">{medicalRecordError}</p>}
@@ -709,13 +747,6 @@ export default function StaffDashboard() {
               <div className="metric-card"><small>Upload errors · 7 days</small><strong>{medicalRecordOverview?.uploadFailuresLast7Days ?? "—"}</strong></div>
             </div>
             <div className="medical-record-retention-note"><strong>Retention policy: manual</strong><span>{medicalRecordOverview?.retentionPolicy.description || "No automatic file deletion is configured. Patients can delete files they uploaded."}</span></div>
-            <h3>Recent access events</h3>
-            {medicalRecordOverview?.accessLogs?.length ? <div className="medical-record-audit-list">
-              {medicalRecordOverview.accessLogs.map((entry) => <div className="staff-row medical-record-audit-row" key={entry.id}>
-                <span><strong>{entry.actorName} · {entry.action.replaceAll("-", " ")}</strong><small>{entry.actorRole} · {new Date(entry.createdAt).toLocaleString()}{entry.resultCount != null ? ` · ${entry.resultCount} records` : ""}{entry.reasonCode ? ` · ${entry.reasonCode.replaceAll("_", " ")}` : ""}</small></span>
-                <small>{entry.patientId ? `Patient ${entry.patientId}` : "System event"}</small>
-              </div>)}
-            </div> : <p className="muted-copy">{medicalRecordOverview ? "No access events have been recorded yet." : "Loading storage and audit information…"}</p>}
           </section>}
           <section className="staff-card bed-availability-card" id="admin-beds">
             <div className="staff-section-heading">

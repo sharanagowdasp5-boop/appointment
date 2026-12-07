@@ -45,6 +45,17 @@ export function isSupportedDoctorImage(file) {
     && buffer.toString("ascii", 8, 12) === "WEBP";
 }
 
+export function cloudinaryUploadError(error) {
+  const status = Number(error?.http_code);
+  if (status === 401 || status === 403) {
+    return new AppError(503, "Image storage rejected its credentials. Check the Cloudinary cloud name, API key, and API secret.");
+  }
+  if (status === 404) {
+    return new AppError(503, "The configured image storage cloud was not found. Check CLOUDINARY_CLOUD_NAME.");
+  }
+  return new AppError(502, "The profile image could not be stored securely.");
+}
+
 export async function uploadDoctorImage(file, doctorId) {
   if (!file) throw new AppError(400, "Choose a profile image to upload.");
   if (!isSupportedDoctorImage(file)) throw new AppError(400, "The selected file is not a valid JPEG, PNG, or WebP image.");
@@ -61,7 +72,14 @@ export async function uploadDoctorImage(file, doctorId) {
       overwrite: true,
       invalidate: true,
     }, (error, result) => {
-      if (error) return reject(new AppError(502, "The profile image could not be stored securely."));
+      if (error) {
+        const status = Number(error.http_code);
+        console.error("Cloudinary doctor image upload failed:", {
+          ...(Number.isInteger(status) ? { status } : {}),
+          errorName: typeof error.name === "string" ? error.name : "CloudinaryError",
+        });
+        return reject(cloudinaryUploadError(error));
+      }
       if (!result?.secure_url) return reject(new AppError(502, "The image service did not return a secure profile image."));
       return resolve(result);
     });

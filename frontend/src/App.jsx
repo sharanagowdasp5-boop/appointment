@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import Navbar from "./Components/Navbar";
 import Footer from "./Components/Footer";
@@ -76,10 +76,18 @@ function PageBreadcrumbs({ pathname }) {
 }
 
 function App() {
-  const { user } = useApp();
+  const { user, signOut } = useApp();
   const isAdmin = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"].includes(user?.role);
   const navigate = useNavigate();
   const location = useLocation();
+  useEffect(() => {
+    const handleExpiredSession = () => {
+      signOut();
+      navigate("/login", { replace: true, state: { sessionExpired: true } });
+    };
+    window.addEventListener("medibook:session-expired", handleExpiredSession);
+    return () => window.removeEventListener("medibook:session-expired", handleExpiredSession);
+  }, [navigate, signOut]);
   const isAuthPage = location.pathname === "/login";
   const isDoctorDashboard = user?.role === "doctor" && location.pathname === "/dashboard";
   const compactFooter = isAuthPage || (Boolean(user) && ["/admin", "/dashboard", "/patient", "/my-appointment", "/calendar", "/profile", "/medical-records", "/prescriptions", "/payments", "/notifications", "/assistant"].includes(location.pathname));

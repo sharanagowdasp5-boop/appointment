@@ -94,6 +94,36 @@ function StatusBadge({ status }) {
   return <span className={`doctor-status doctor-status-${status}`}>{status.replaceAll("-", " ")}</span>;
 }
 
+function QueuePriorityControl({ item, saving, onSave }) {
+  const [priority, setPriority] = useState(item.priority || "normal");
+  const [reason, setReason] = useState("");
+
+  useEffect(() => setPriority(item.priority || "normal"), [item.priority]);
+
+  return (
+    <form className="doctor-queue-triage" onSubmit={(event) => {
+      event.preventDefault();
+      void onSave(item.appointmentId, priority, reason).then((saved) => {
+        if (saved) setReason("");
+      });
+    }}>
+      <label>
+        <span className="sr-only">Clinical queue priority</span>
+        <select value={priority} onChange={(event) => setPriority(event.target.value)} disabled={saving}>
+          <option value="normal">Normal</option>
+          <option value="urgent">Urgent</option>
+          <option value="emergency">Emergency</option>
+        </select>
+      </label>
+      <label>
+        <span className="sr-only">Clinical triage reason</span>
+        <input value={reason} onChange={(event) => setReason(event.target.value)} minLength={2} maxLength={500} required disabled={saving} placeholder="Clinical reason" />
+      </label>
+      <button type="submit" className="button button-outline button-small" disabled={saving || priority === item.priority}>{saving ? "Saving…" : "Set priority"}</button>
+    </form>
+  );
+}
+
 function DoctorDashboard() {
   const { user } = useApp();
   const location = useLocation();
@@ -101,6 +131,10 @@ function DoctorDashboard() {
   const [dashboard, setDashboard] = useState(null);
   const [appointments, setAppointments] = useState([]);
   const [todayAppointmentRows, setTodayAppointmentRows] = useState([]);
+  const [queueSnapshot, setQueueSnapshot] = useState(null);
+  const [queueError, setQueueError] = useState("");
+  const [queueAction, setQueueAction] = useState("");
+  const [averageConsultationInput, setAverageConsultationInput] = useState("15");
   const [appointmentPage, setAppointmentPage] = useState({ page: 1, pageSize: 20, total: 0, totalPages: 0 });
   const [appointmentsLoading, setAppointmentsLoading] = useState(false);
   const [records, setRecords] = useState([]);
@@ -164,10 +198,12 @@ function DoctorDashboard() {
     try {
       const { doctor: profile } = await api("/doctors/me");
       setDoctor(profile);
+      setAverageConsultationInput(String(profile.averageConsultationMinutes || 15));
       if (profile.approvalStatus && profile.approvalStatus !== "approved") {
         setDashboard(null);
         setAppointments([]);
         setTodayAppointmentRows([]);
+        setQueueSnapshot(null);
         setRecords([]);
         setReviews([]);
         setLoading(false);
@@ -176,9 +212,10 @@ function DoctorDashboard() {
       }
 
       const currentDay = hospitalDate(0, profile.hospital?.timeZone || "Asia/Kolkata");
-      const [dashboardResult, todayResult, recordsResult, reviewsResult] = await Promise.allSettled([
+      const [dashboardResult, todayResult, queueResult, recordsResult, reviewsResult] = await Promise.allSettled([
         api(`/doctors/me/dashboard?period=${trendPeriod}`),
         api(`/appointments/me?from=${currentDay}&to=${currentDay}&pageSize=100`),
+        api("/appointments/queue/today"),
         api("/medical-records"),
         api("/doctors/me/reviews"),
       ]);
@@ -190,6 +227,13 @@ function DoctorDashboard() {
         setTodayAppointmentRows(todayResult.value.appointments || []);
         setTodayAppointmentError("");
       } else setTodayAppointmentError(todayResult.reason.message);
+      if (queueResult.status === "fulfilled") {
+        setQueueSnapshot(queueResult.value.queue);
+        setQueueError("");
+      } else {
+        setQueueSnapshot(null);
+        setQueueError(queueResult.reason.message);
+      }
       if (recordsResult.status === "fulfilled") {
         setRecords(recordsResult.value.records || []);
         setRecordsError("");
@@ -297,11 +341,10 @@ function DoctorDashboard() {
   const metrics = dashboard?.metrics || {};
   const today = hospitalDate(0, timeZone);
   const todayAppointments = todayAppointmentRows.filter((item) => ["pending", "confirmed", "checked-in", "in-consultation"].includes(item.status));
-  const queueAppointments = useMemo(() => todayAppointmentRows
-    .filter((item) => ["confirmed", "checked-in", "in-consultation"].includes(item.status))
-    .sort((first, second) => first.slot.localeCompare(second.slot)), [todayAppointmentRows]);
-  const queueWaitingCount = queueAppointments.filter((item) => item.status === "checked-in").length;
-  const queueConsultingCount = queueAppointments.filter((item) => item.status === "in-consultation").length;
+  const queueAppointments = queueSnapshot?.appointments || [];
+  const queueWaitingCount = queueSnapshot?.waitingCount || 0;
+  const queueConsultingCount = queueSnapshot?.currentServing ? 1 : 0;
+  const canCallNext = Boolean(queueSnapshot?.nextCallableAppointmentId);
   const filteredAppointments = useMemo(() => [...appointments]
     .sort((first, second) => {
       const firstActive = ["pending", "confirmed"].includes(first.status);
@@ -391,6 +434,81 @@ function DoctorDashboard() {
       setActionError(requestError.message);
     } finally {
       setSavingAppointment("");
+    }
+  };
+
+  const setQueuePaused = async (isPaused) => {
+    setQueueAction(isPaused ? "pausing" : "resuming");
+    setActionError("");
+    try {
+      const result = await api("/appointments/queue/today", {
+        method: "PATCH",
+        body: JSON.stringify({ isPaused }),
+      });
+      setQueueSnapshot(result.queue);
+      setNotice(isPaused ? "Today's clinic queue is paused." : "Today's clinic queue has resumed.");
+    } catch (requestError) {
+      setActionError(requestError.message);
+    } finally {
+      setQueueAction("");
+    }
+  };
+
+  const callNextPatient = async () => {
+    setQueueAction("calling-next");
+    setActionError("");
+    try {
+      const result = await api("/appointments/queue/today/call-next", { method: "POST" });
+      setQueueSnapshot(result.queue);
+      setNotice(`Token #${result.appointment?.queueToken || "—"} called for consultation.`);
+      await Promise.all([loadWorkspace(true), loadAppointments()]);
+    } catch (requestError) {
+      setActionError(requestError.message);
+    } finally {
+      setQueueAction("");
+    }
+  };
+
+  const saveAverageConsultation = async (event) => {
+    event.preventDefault();
+    const minutes = Number(averageConsultationInput);
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 120) {
+      setActionError("Average consultation duration must be between 5 and 120 minutes.");
+      return;
+    }
+    setQueueAction("saving-duration");
+    setActionError("");
+    try {
+      const result = await api("/doctors/me", {
+        method: "PATCH",
+        body: JSON.stringify({ averageConsultationMinutes: minutes }),
+      });
+      setDoctor(result.doctor);
+      setNotice("Average consultation duration updated.");
+      await loadWorkspace(true);
+    } catch (requestError) {
+      setActionError(requestError.message);
+    } finally {
+      setQueueAction("");
+    }
+  };
+
+  const updateQueuePriority = async (appointmentId, priority, reason) => {
+    setQueueAction(`priority:${appointmentId}`);
+    setActionError("");
+    try {
+      await api(`/appointments/${appointmentId}/priority`, {
+        method: "PATCH",
+        body: JSON.stringify({ priority, reason }),
+      });
+      setNotice("Clinical queue priority updated and recorded.");
+      await Promise.all([loadWorkspace(true), loadAppointments()]);
+      return true;
+    } catch (requestError) {
+      setActionError(requestError.message);
+      return false;
+    } finally {
+      setQueueAction("");
     }
   };
 
@@ -723,31 +841,47 @@ function DoctorDashboard() {
 
           <section className="doctor-card" id="doctor-queue" aria-labelledby="doctor-queue-title">
             <div className="doctor-section-heading">
-              <div><span className="doctor-kicker">TODAY'S PATIENT FLOW</span><h2 id="doctor-queue-title">Patient queue</h2><p>Today's confirmed visits, ordered by appointment time. Queue positions are not persisted token numbers.</p></div>
-              <a href="#doctor-appointments">Manage appointments</a>
+              <div><span className="doctor-kicker">TODAY'S PATIENT FLOW</span><h2 id="doctor-queue-title">Patient queue</h2><p>Persistent tokens, check-in order, live serving status, and estimated waits for today.</p></div>
+              <div className="doctor-queue-header-actions">
+                <button type="button" className="button button-outline button-small" disabled={Boolean(queueAction)} onClick={() => setQueuePaused(!queueSnapshot?.isPaused)}>{queueSnapshot?.isPaused ? "Resume queue" : "Pause queue"}</button>
+                <button type="button" className="button button-primary button-small" disabled={Boolean(queueAction) || Boolean(queueSnapshot?.isPaused) || Boolean(queueSnapshot?.currentServing) || !canCallNext} onClick={callNextPatient}>{queueAction === "calling-next" ? "Calling…" : "Call next patient"}</button>
+              </div>
             </div>
-            <div className="doctor-queue-summary"><span><strong>{queueWaitingCount}</strong> waiting</span><span><strong>{queueConsultingCount}</strong> in consultation</span><span><strong>{queueAppointments.length}</strong> scheduled</span></div>
-            {todayAppointmentError ? <p className="doctor-empty-state" role="alert">Today's queue could not be loaded: {todayAppointmentError}</p> : queueAppointments.length ? (
+            <div className="doctor-queue-settings">
+              <span><strong>{queueWaitingCount}</strong> checked in</span>
+              <span><strong>{queueConsultingCount}</strong> in consultation</span>
+              <span><strong>{queueSnapshot?.scheduledCount || 0}</strong> active visits</span>
+              <span><strong>{queueSnapshot?.currentServing?.queueToken ? `#${queueSnapshot.currentServing.queueToken}` : "—"}</strong> now serving</span>
+              <form onSubmit={saveAverageConsultation}>
+                <label>Average visit
+                  <input type="number" min="5" max="120" step="1" value={averageConsultationInput} onChange={(event) => setAverageConsultationInput(event.target.value)} disabled={Boolean(queueAction)} />
+                  <span>min</span>
+                </label>
+                <button type="submit" className="button button-outline button-small" disabled={Boolean(queueAction)}>{queueAction === "saving-duration" ? "Saving…" : "Save estimate"}</button>
+              </form>
+            </div>
+            {queueError ? <p className="doctor-empty-state" role="alert">Today's queue could not be loaded: {queueError}</p> : queueAppointments.length ? (
               <div className="doctor-queue-list" aria-live="polite">
-                {queueAppointments.map((item, index) => (
-                  <article className="doctor-queue-row" key={item._id}>
-                    <span className="sr-only">Scheduled order {index + 1}</span>
-                    <span className="doctor-queue-position" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                {queueAppointments.map((item) => (
+                  <article className="doctor-queue-row" key={item.appointmentId}>
+                    <span className="sr-only">Queue token {item.queueToken || item.position}</span>
+                    <span className="doctor-queue-position" aria-hidden="true">{item.queueToken ? `#${item.queueToken}` : String(item.position).padStart(2, "0")}</span>
                     <div className="doctor-queue-patient">
-                      <strong>{item.patient?.user?.name || "Patient"}</strong>
-                      <span>{item.slot} · {item.visitType === "online" ? "Online appointment" : "In person"}</span>
+                      <strong>{item.patientName || "Patient"}</strong>
+                      <span>{item.slot} · {item.visitType === "online" ? "Online appointment" : "In person"} · {item.patientsAhead} ahead{item.estimatedWaitMinutes == null ? " · estimate paused" : ` · about ${item.estimatedWaitMinutes} min`}</span>
                     </div>
                     <StatusBadge status={item.status} />
                     <div className="doctor-queue-actions">
-                      {item.status === "confirmed" && item.visitType === "online" && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "in-consultation")}>Mark in consultation</button>}
-                      {item.status === "confirmed" && item.visitType !== "online" && <button type="button" className="button button-outline button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "checked-in")}>Mark arrived</button>}
-                      {item.status === "checked-in" && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "in-consultation")}>Start consultation</button>}
-                      {item.status === "in-consultation" && <button type="button" className="button button-outline button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "complete")}>Complete visit</button>}
+                      {item.status === "confirmed" && item.visitType === "online" && item.appointmentId === queueSnapshot?.nextCallableAppointmentId && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item.appointmentId || Boolean(queueSnapshot?.isPaused)} onClick={() => updateAppointment(item.appointmentId, "in-consultation")}>Start consultation</button>}
+                      {item.status === "confirmed" && item.visitType !== "online" && <button type="button" className="button button-outline button-small" disabled={savingAppointment === item.appointmentId} onClick={() => updateAppointment(item.appointmentId, "checked-in")}>Mark arrived</button>}
+                      {item.status === "checked-in" && item.appointmentId === queueSnapshot?.nextCallableAppointmentId && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item.appointmentId || Boolean(queueSnapshot?.isPaused) || Boolean(queueSnapshot?.currentServing)} onClick={() => updateAppointment(item.appointmentId, "in-consultation")}>Start consultation</button>}
+                      {item.status === "in-consultation" && <button type="button" className="button button-outline button-small" disabled={savingAppointment === item.appointmentId} onClick={() => updateAppointment(item.appointmentId, "complete")}>Complete visit</button>}
                     </div>
+                    <QueuePriorityControl item={item} saving={queueAction === `priority:${item.appointmentId}`} onSave={updateQueuePriority} />
                   </article>
                 ))}
               </div>
-            ) : <p className="doctor-empty-state">No confirmed appointments are scheduled for today.</p>}
+            ) : <p className="doctor-empty-state">{todayAppointmentError ? "Today's schedule is unavailable." : "No active appointments are scheduled for today."}</p>}
           </section>
 
           <section className="doctor-card" id="doctor-appointments">
@@ -800,8 +934,8 @@ function DoctorDashboard() {
                 <div className="doctor-appointment-actions">
                   {item.status === "pending" && <><button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "confirmed")}>Accept</button><button type="button" className="button button-outline button-small" disabled={savingAppointment === item._id} onClick={() => { setRejectAppointmentId(rejectAppointmentId === item._id ? "" : item._id); setRejectReason(""); setCancelAppointmentId(""); }}>Decline</button></>}
                   {item.status === "confirmed" && item.visitType !== "online" && dayKey(item.date) === today && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "checked-in")}>Check in</button>}
-                  {item.status === "confirmed" && item.visitType === "online" && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "in-consultation")}>Start consultation</button>}
-                  {item.status === "checked-in" && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "in-consultation")}>Start consultation</button>}
+                  {item.status === "confirmed" && item.visitType === "online" && item._id === queueSnapshot?.nextCallableAppointmentId && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "in-consultation")}>Start consultation</button>}
+                  {item.status === "checked-in" && item._id === queueSnapshot?.nextCallableAppointmentId && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "in-consultation")}>Start consultation</button>}
                   {item.status === "in-consultation" && <button type="button" className="button button-primary button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "complete")}>Complete visit</button>}
                   {item.status === "confirmed" && appointmentStarted(item.date, item.slot, timeZone, today) && <button type="button" className="button button-outline button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "no-show", "Patient did not attend.")}>Mark no-show</button>}
                   {["pending", "confirmed"].includes(item.status) && <><button type="button" className="button button-outline button-small" onClick={() => { setRescheduleAppointmentId(rescheduleAppointmentId === item._id ? "" : item._id); setCancelAppointmentId(""); setRejectAppointmentId(""); setRescheduleDate(""); setRescheduleSlot(""); setAlternativeSlots([]); }}>Reschedule</button><button type="button" className="button button-outline button-small" onClick={() => { setCancelAppointmentId(cancelAppointmentId === item._id ? "" : item._id); setRescheduleAppointmentId(""); setRejectAppointmentId(""); setCancelReason(""); }}>Cancel visit</button></>}

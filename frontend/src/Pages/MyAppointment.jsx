@@ -8,6 +8,7 @@ import DoctorImage from "../Components/DoctorImage";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
 
 const activeStatuses = ["pending", "confirmed", "checked-in", "in-consultation"];
+const queueEligibleStatuses = ["confirmed", "checked-in", "in-consultation"];
 const changeableStatuses = ["pending", "confirmed"];
 const appointmentStatuses = ["pending", "confirmed", "checked-in", "in-consultation", "completed", "cancelled", "rejected", "no-show"];
 const statusLabels = {
@@ -40,6 +41,8 @@ function csvCell(value) {
 export default function MyAppointment() {
   const { user } = useApp();
   const [appointments, setAppointments] = useState([]);
+  const [queueSnapshots, setQueueSnapshots] = useState({});
+  const [queueErrors, setQueueErrors] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -75,6 +78,21 @@ export default function MyAppointment() {
   const refresh = useCallback(async () => {
     try {
       const { appointments: results } = await api("/appointments/me");
+      const currentAppointments = results || [];
+      const queueAppointments = currentAppointments.filter((appointment) => (
+        queueEligibleStatuses.includes(appointment.status)
+        && new Date(appointment.date).toISOString().slice(0, 10) === hospitalDate(0, appointment.doctor?.hospital?.timeZone || "Asia/Kolkata")
+      ));
+      const queueResults = await Promise.all(queueAppointments.map(async (appointment) => {
+        try {
+          const result = await api(`/appointments/${appointment._id}/queue`);
+          return { appointmentId: appointment._id, queue: result.queue };
+        } catch (requestError) {
+          return { appointmentId: appointment._id, error: requestError.message };
+        }
+      }));
+      setQueueSnapshots(Object.fromEntries(queueResults.filter((item) => item.queue).map((item) => [item.appointmentId, item.queue])));
+      setQueueErrors(Object.fromEntries(queueResults.filter((item) => item.error).map((item) => [item.appointmentId, item.error])));
       let payments = [];
       let paymentError = "";
       try {
@@ -88,7 +106,7 @@ export default function MyAppointment() {
         const appointmentId = payment.appointment?.id?.toString();
         if (appointmentId && !paymentsByAppointment.has(appointmentId)) paymentsByAppointment.set(appointmentId, payment);
       });
-      setAppointments((results || []).map((appointment) => ({
+      setAppointments(currentAppointments.map((appointment) => ({
         ...appointment,
         paymentRecord: paymentsByAppointment.get(appointment._id.toString()) || null,
       })));
@@ -315,6 +333,22 @@ export default function MyAppointment() {
                   <span><small>VISIT TYPE</small><strong>{appointment.visitType || "In-person"}</strong></span>
                   <span><small>PAYMENT</small><strong>{appointment.paymentMethod === "cash-at-hospital" ? `Cash at Hospital · ${appointment.paymentStatus || "pending"}` : appointment.paymentStatus === "paid" ? "Razorpay · Paid" : appointment.status === "confirmed" ? `₹${appointment.amount ?? doctor.fees ?? 750} · ${appointment.paymentStatus || "due"}` : "Payment after confirmation"}</strong></span>
                 </div>
+                {(queueSnapshots[appointment._id] || queueErrors[appointment._id]) && (
+                  <section className="patient-live-queue" aria-live="polite" aria-label="Live clinic queue">
+                    <div className="patient-live-queue-heading">
+                      <div><small>LIVE CLINIC QUEUE</small><strong>{queueSnapshots[appointment._id]?.queueToken ? `Token #${queueSnapshots[appointment._id].queueToken}` : "Token pending"}</strong></div>
+                      {queueSnapshots[appointment._id] && <span className={queueSnapshots[appointment._id].isPaused ? "queue-live-paused" : "queue-live-active"}>{queueSnapshots[appointment._id].isPaused ? "Queue paused" : "Live updates"}</span>}
+                    </div>
+                    {queueErrors[appointment._id]
+                      ? <p className="inline-error" role="alert">Live queue unavailable: {queueErrors[appointment._id]}</p>
+                      : <div className="patient-live-queue-stats">
+                        <span><small>Now serving</small><strong>{queueSnapshots[appointment._id].currentServing?.queueToken ? `#${queueSnapshots[appointment._id].currentServing.queueToken}` : "Not started"}</strong></span>
+                        <span><small>Patients ahead</small><strong>{queueSnapshots[appointment._id].patientsAhead}</strong></span>
+                        <span><small>Estimated wait</small><strong>{appointment.status === "in-consultation" ? "In consultation" : queueSnapshots[appointment._id].isPaused ? "Paused" : queueSnapshots[appointment._id].estimatedWaitMinutes === 0 ? "Almost your turn" : `About ${queueSnapshots[appointment._id].estimatedWaitMinutes} min`}</strong></span>
+                      </div>}
+                    <p>Wait times are estimates based on the current queue and average consultation duration.</p>
+                  </section>
+                )}
                 <details className="appointment-booking-details">
                   <summary>Patient and booking details</summary>
                   <div className="appointment-booking-detail-grid">

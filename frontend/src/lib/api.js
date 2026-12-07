@@ -6,11 +6,27 @@ const client = axios.create({
   baseURL: `${API_URL}/api`,
   timeout: 20000,
 });
+let sessionExpiryNotified = false;
 
 client.interceptors.request.use((config) => {
   const token = localStorage.getItem("medibook-token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
+});
+
+client.interceptors.response.use((response) => {
+  if ((response.config.url || "").endsWith("/auth/login")) sessionExpiryNotified = false;
+  return response;
+}, (error) => {
+  const requestUrl = error.config?.url || "";
+  const requestPath = requestUrl.split("?")[0];
+  const authorization = error.config?.headers?.Authorization || error.config?.headers?.authorization;
+  const isAuthRequest = requestPath.endsWith("/auth/login") || requestPath.endsWith("/auth/register");
+  if (error.response?.status === 401 && authorization && !isAuthRequest && !sessionExpiryNotified) {
+    sessionExpiryNotified = true;
+    window.dispatchEvent(new Event("medibook:session-expired"));
+  }
+  return Promise.reject(error);
 });
 
 export async function api(path, options = {}) {

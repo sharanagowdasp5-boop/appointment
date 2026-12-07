@@ -4,6 +4,7 @@ import {
   Appointment,
   Availability,
   ChatHistory,
+  ClinicQueue,
   Department,
   Doctor,
   Hospital,
@@ -21,8 +22,8 @@ import { registrationSchema } from "../src/routes/auth.js";
 
 test("all required MediBook collections have Mongoose models", () => {
   assert.deepEqual(
-    [User, Patient, Doctor, Hospital, Department, Specialization, Appointment, Availability, Payment, MedicalRecord, MedicalAccessLog, Notification, Review, ChatHistory, NewsletterSubscription].map((item) => item.modelName),
-    ["User", "Patient", "Doctor", "Hospital", "Department", "Specialization", "Appointment", "Availability", "Payment", "MedicalRecord", "MedicalAccessLog", "Notification", "Review", "ChatHistory", "NewsletterSubscription"],
+    [User, Patient, Doctor, Hospital, Department, Specialization, Appointment, ClinicQueue, Availability, Payment, MedicalRecord, MedicalAccessLog, Notification, Review, ChatHistory, NewsletterSubscription].map((item) => item.modelName),
+    ["User", "Patient", "Doctor", "Hospital", "Department", "Specialization", "Appointment", "ClinicQueue", "Availability", "Payment", "MedicalRecord", "MedicalAccessLog", "Notification", "Review", "ChatHistory", "NewsletterSubscription"],
   );
 });
 
@@ -38,6 +39,17 @@ test("doctor availability is unique per doctor and calendar date", () => {
   assert.ok(index, "doctor/date availability index should exist");
   assert.equal(index[1].unique, true);
   assert.equal(Availability.collection.collectionName, "doctoravailabilities");
+});
+
+test("clinic queues persist daily tokens and appointments enforce token uniqueness per doctor and date", () => {
+  const queueIndex = ClinicQueue.schema.indexes().find(([keys]) => keys.doctor === 1 && keys.date === 1);
+  assert.ok(queueIndex, "clinic queue doctor/date index should exist");
+  assert.equal(queueIndex[1].unique, true);
+  const tokenIndex = Appointment.schema.indexes().find(([keys]) => keys.doctor === 1 && keys.date === 1 && keys.queueToken === 1);
+  assert.ok(tokenIndex, "appointment queue token index should exist");
+  assert.equal(tokenIndex[1].unique, true);
+  assert.equal(Appointment.schema.path("queueToken").options.min, 1);
+  assert.equal(Doctor.schema.path("averageConsultationMinutes").options.default, 15);
 });
 
 test("doctor licenses and specialization names are unique", () => {
@@ -61,6 +73,9 @@ test("hospital contact details remain private until explicitly verified", () => 
 
 test("password hashes and medical-record content are excluded from default queries", () => {
   assert.equal(User.schema.path("passwordHash").options.select, false);
+  assert.equal(User.schema.path("failedLoginAttempts").options.select, false);
+  assert.equal(User.schema.path("lockedUntil").options.select, false);
+  assert.equal(User.schema.path("tokenVersion").options.select, false);
   assert.equal(MedicalRecord.schema.path("content").options.select, false);
   assert.ok(MedicalRecord.schema.path("sharedWith"));
   assert.equal(MedicalRecord.schema.path("recordDate").instance, "Date");

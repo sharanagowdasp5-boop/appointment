@@ -37,7 +37,7 @@ const adminSidebarLinks = [
   { target: "admin-appointments", label: "Appointments", icon: "appointments" },
   { target: "admin-emergencies", label: "Emergency requests", icon: "emergency", emergency: true },
   { target: "admin-analytics", label: "Reports & Analytics", icon: "analytics" },
-  { target: "admin-medical-records", label: "Medical-record audit", icon: "records" },
+  { target: "admin-medical-records", label: "Medical-record storage", icon: "records" },
   { target: "notifications", label: "Notifications", icon: "notifications" },
   { target: "admin-beds", label: "Bed availability", icon: "hospital" },
   { target: "admin-settings", label: "Hospital settings", icon: "settings" },
@@ -45,14 +45,14 @@ const adminSidebarLinks = [
 
 const doctorSidebarLinks = [
   { to: "/dashboard#doctor-overview", target: "doctor-overview", label: "Dashboard", icon: "dashboard" },
-  { to: "/dashboard#doctor-appointments", target: "doctor-appointments", label: "Appointments", icon: "appointments" },
-  { to: "/dashboard#doctor-patients", target: "doctor-patients", label: "My patients", icon: "patients" },
-  { to: "/dashboard#doctor-queue", target: "doctor-queue", label: "Patient queue", icon: "calendar" },
-  { to: "/dashboard#doctor-availability", target: "doctor-availability", label: "Schedule & availability", icon: "calendar" },
+  { to: "/dashboard#doctor-appointments", target: "doctor-appointments", label: "Appointments", icon: "appointments", mobileLabel: "Appointments" },
+  { to: "/dashboard#doctor-patients", target: "doctor-patients", label: "My patients", icon: "patients", mobileLabel: "Patients" },
+  { to: "/dashboard#doctor-queue", target: "doctor-queue", label: "Patient queue", icon: "calendar", mobileLabel: "Queue" },
+  { to: "/dashboard#doctor-availability", target: "doctor-availability", label: "Schedule & availability", icon: "calendar", mobileLabel: "Schedule" },
   { to: "/dashboard#doctor-prescriptions", target: "doctor-prescriptions", label: "Prescriptions", icon: "records" },
-  { to: "/dashboard#doctor-records", target: "doctor-records", label: "Medical records", icon: "records" },
-  { to: "/dashboard#doctor-payments", target: "doctor-payments", label: "Earnings & payments", icon: "analytics" },
-  { to: "/dashboard#doctor-reviews", target: "doctor-reviews", label: "Reviews & ratings", icon: "star" },
+  { to: "/dashboard#doctor-records", target: "doctor-records", label: "Medical records", icon: "records", mobileLabel: "Records" },
+  { to: "/dashboard#doctor-payments", target: "doctor-payments", label: "Earnings & payments", icon: "analytics", mobileLabel: "Earnings" },
+  { to: "/dashboard#doctor-reviews", target: "doctor-reviews", label: "Reviews & ratings", icon: "star", mobileLabel: "Reviews" },
   { to: "/dashboard#notifications", target: "notifications", label: "Notifications", icon: "notifications" },
   { to: "/profile", label: "My profile", icon: "profile" },
   { to: "/profile#account-settings", label: "Settings", icon: "settings" },
@@ -60,18 +60,31 @@ const doctorSidebarLinks = [
 
 const patientSidebarLinks = [
   { to: "/patient", label: "Dashboard", icon: "dashboard", end: true },
-  { to: "/doctors", label: "Find doctors", icon: "doctors" },
-  { to: "/hospitals", label: "Find hospitals", icon: "hospital" },
-  { to: "/my-appointment", label: "My appointments", icon: "appointments" },
-  { to: "/medical-records", label: "Medical records", icon: "records" },
+  { to: "/doctors", label: "Find doctors", icon: "doctors", mobileLabel: "Doctors" },
+  { to: "/hospitals", label: "Find hospitals", icon: "hospital", mobileLabel: "Hospitals" },
+  { to: "/my-appointment", label: "My appointments", icon: "appointments", mobileLabel: "Appointments" },
+  { to: "/medical-records", label: "Medical records", icon: "records", mobileLabel: "Records" },
   { to: "/prescriptions", label: "My prescriptions", icon: "records" },
   { to: "/payments", label: "Payments & bills", icon: "payments" },
   { to: "/my-appointment#nearby-care", label: "Nearby hospitals", icon: "nearby", anchor: true },
-  { to: "/emergency", label: "Emergency & ambulance", icon: "emergency", emergency: true },
+  { to: "/emergency", label: "Emergency & ambulance", mobileLabel: "Emergency", icon: "emergency", emergency: true },
   { to: "/assistant", label: "AI care assistant", icon: "assistant" },
   { to: "/notifications", label: "Notifications", icon: "notifications" },
   { to: "/profile#profile-details", label: "My profile", icon: "profile", anchor: true },
   { to: "/profile#account-settings", label: "Settings", icon: "settings", anchor: true },
+];
+
+const doctorNavigationGroups = [
+  { label: "Your workspace", links: [doctorSidebarLinks[0], doctorSidebarLinks[1], doctorSidebarLinks[2], doctorSidebarLinks[3]] },
+  { label: "Clinical tools", links: [doctorSidebarLinks[4], doctorSidebarLinks[5], doctorSidebarLinks[6]] },
+  { label: "Practice", links: [doctorSidebarLinks[7], doctorSidebarLinks[8], doctorSidebarLinks[9], doctorSidebarLinks[10], doctorSidebarLinks[11]] },
+];
+
+const patientNavigationGroups = [
+  { label: "Overview", links: [patientSidebarLinks[0]] },
+  { label: "Appointments", links: [patientSidebarLinks[1], patientSidebarLinks[2], patientSidebarLinks[3]] },
+  { label: "Your health", links: [patientSidebarLinks[4], patientSidebarLinks[5], patientSidebarLinks[6]] },
+  { label: "Support", links: patientSidebarLinks.slice(7) },
 ];
 
 function NavigationIcon({ name, className = "" }) {
@@ -278,20 +291,24 @@ export default function Navbar() {
             <div className="doctor-sidebar-header">
               <Link to="/dashboard#doctor-overview" className="doctor-sidebar-brand" aria-label="MediBook doctor dashboard">
                 <LogoMark className="doctor-sidebar-logo" variant="doctor" />
-                <span><strong>MEDIBOOK</strong><small>DOCTOR PORTAL</small></span>
+                <span><strong>MediBook</strong><small>Doctor workspace</small></span>
               </Link>
-              <span className="doctor-sidebar-status"><i />Care team</span>
+              <span className="doctor-sidebar-status"><i />Doctor account</span>
             </div>
             <nav className="sidebar-navigation doctor-sidebar-navigation" aria-label="Doctor navigation">
-              <span className="sidebar-label">CLINICAL WORKSPACE</span>
-              <div className="side-links">
-                {doctorSidebarLinks.map((item) => <NavigationLink key={item.to} item={item} onNavigate={(event) => {
-                  if (item.target) {
-                    event?.preventDefault();
-                    openDoctorSection(item);
-                  }
-                }} />)}
-              </div>
+              {doctorNavigationGroups.map((group) => (
+                <div className="sidebar-section" key={group.label}>
+                  <span className="sidebar-label">{group.label}</span>
+                  <div className="side-links">
+                    {group.links.map((item) => <NavigationLink key={item.to} item={item} onNavigate={(event) => {
+                      if (item.target) {
+                        event?.preventDefault();
+                        openDoctorSection(item);
+                      }
+                    }} />)}
+                  </div>
+                </div>
+              ))}
             </nav>
           </>
         ) : isPatient ? (
@@ -299,15 +316,19 @@ export default function Navbar() {
             <div className="patient-sidebar-header">
               <Link to="/patient" className="patient-sidebar-brand" aria-label="MediBook patient dashboard">
                 <LogoMark className="patient-sidebar-logo" variant="patient" />
-                <span><strong>MEDIBOOK</strong><small>YOUR CARE</small></span>
+                <span><strong>MediBook</strong><small>Patient care</small></span>
               </Link>
-              <span className="patient-sidebar-status"><i />Patient</span>
+              <span className="patient-sidebar-status"><i />Patient account</span>
             </div>
             <nav className="sidebar-navigation patient-sidebar-navigation" aria-label="Patient navigation">
-              <span className="sidebar-label">YOUR HEALTH</span>
-              <div className="side-links">
-                {patientSidebarLinks.map((item) => <NavigationLink item={item} key={item.to} />)}
-              </div>
+              {patientNavigationGroups.map((group) => (
+                <div className="sidebar-section" key={group.label}>
+                  <span className="sidebar-label">{group.label}</span>
+                  <div className="side-links">
+                    {group.links.map((item) => <NavigationLink item={item} key={item.to} />)}
+                  </div>
+                </div>
+              ))}
             </nav>
           </>
         ) : (
@@ -374,7 +395,7 @@ export default function Navbar() {
             onClick={() => setMoreOpen((open) => !open)}
           >
             <NavigationIcon name="more" className="mobile-nav-icon" />
-            <span>More</span>
+            <span>Menu</span>
           </button>
           {moreOpen && (
             <div className="mobile-more-menu" id="mobile-more-menu">

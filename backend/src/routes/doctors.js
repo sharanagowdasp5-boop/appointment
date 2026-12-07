@@ -260,6 +260,7 @@ router.patch("/me", requireAuth, authorize("doctor"), validate(z.object({
   phone: z.string().trim().min(7).max(30).optional(),
   about: z.string().trim().max(2000).optional(),
   fees: z.number().min(0).max(100000).optional(),
+  averageConsultationMinutes: z.number().int().min(5).max(120).optional(),
   speciality: z.string().trim().min(2).max(100).optional(),
   degree: z.string().trim().min(2).max(120).optional(),
   experience: z.string().trim().min(1).max(80).optional(),

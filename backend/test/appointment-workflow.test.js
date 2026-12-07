@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { Appointment, Doctor, DoctorAvailability, Notification, Patient, Payment, User } from "../src/models.js";
+import { Appointment, ClinicQueue, Doctor, DoctorAvailability, Notification, Patient, Payment, User } from "../src/models.js";
 import { errorHandler } from "../src/middleware.js";
 import appointmentsRouter from "../src/routes/appointments.js";
 import { hospitalClock } from "../src/time.js";
@@ -50,6 +50,8 @@ test("doctor appointment transitions are atomic, audited, notified, and terminal
   const notificationRows = [];
   const emitted = [];
   const releasedSlots = [];
+  const queueStates = new Map();
+  const queueKey = (filter) => `${String(filter.doctor)}:${filter.date.toISOString().slice(0, 10)}`;
   const doctorProfile = { _id: doctorId, approvalStatus: "approved", isActive: true, hospital: { timeZone: "Asia/Kolkata" } };
   context.mock.method(User, "findById", async (id) => ({ _id: id, role: "doctor", isActive: true }));
   context.mock.method(Doctor, "findOne", () => ({ populate: async () => doctorProfile }));
@@ -61,8 +63,62 @@ test("doctor appointment transitions are atomic, audited, notified, and terminal
   context.mock.method(Payment, "updateMany", async () => ({ modifiedCount: 0 }));
   context.mock.method(Appointment, "updateOne", async (filter, update) => {
     const appointment = appointments.get(String(filter._id));
+    if (appointment && update.$set?.queueToken) {
+      appointment.queueToken = update.$set.queueToken;
+      return { matchedCount: 1, modifiedCount: 1 };
+    }
+    if (appointment && update.$set?.queueApproachingNotifiedAt) {
+      if (appointment.queueApproachingNotifiedAt) return { matchedCount: 0, modifiedCount: 0 };
+      appointment.queueApproachingNotifiedAt = update.$set.queueApproachingNotifiedAt;
+      return { matchedCount: 1, modifiedCount: 1 };
+    }
     if (appointment && filter.paymentStatus?.$in?.includes(appointment.paymentStatus)) Object.assign(appointment, update.$set);
     return { matchedCount: appointment ? 1 : 0 };
+  });
+  context.mock.method(Appointment, "find", (filter) => {
+    let rows = [...appointments.values()].filter((appointment) => (
+      String(appointment.doctor) === String(filter.doctor)
+      && appointment.date.valueOf() === filter.date.valueOf()
+      && filter.status.$in.includes(appointment.status)
+    ));
+    if (filter.$or) rows = rows.filter((appointment) => appointment.queueToken == null);
+    if (filter.$or) rows = rows.map(({ _id }) => ({ _id }));
+    else rows = rows.map((appointment) => ({
+      ...appointment,
+      patient: { user: { _id: patientUserId, name: "Example Patient" } },
+    }));
+    return {
+      sort() { return this; },
+      select() { return this; },
+      populate() { return this; },
+      then(resolve, reject) { return Promise.resolve(rows).then(resolve, reject); },
+    };
+  });
+  context.mock.method(ClinicQueue, "findOne", async (filter) => queueStates.get(queueKey(filter)) || null);
+  context.mock.method(ClinicQueue, "findOneAndUpdate", async (filter, update, options = {}) => {
+    const key = queueKey(filter);
+    let queue = queueStates.get(key);
+    if (!queue && options.upsert) {
+      queue = { isPaused: false, currentAppointment: null, lastToken: 0 };
+      queueStates.set(key, queue);
+    }
+    if (!queue) return null;
+    if (update.$inc?.lastToken) queue.lastToken += update.$inc.lastToken;
+    if (update.$set?.isPaused !== undefined) queue.isPaused = update.$set.isPaused;
+    if (update.$set?.currentAppointment !== undefined) {
+      if (filter.currentAppointment === null && queue.currentAppointment !== null) return null;
+      if (filter.isPaused?.$ne === true && queue.isPaused) return null;
+      queue.currentAppointment = update.$set.currentAppointment;
+    }
+    return { ...queue };
+  });
+  context.mock.method(ClinicQueue, "updateOne", async (filter, update) => {
+    const queue = queueStates.get(queueKey(filter));
+    if (queue && String(queue.currentAppointment) === String(filter.currentAppointment)) {
+      queue.currentAppointment = update.$set.currentAppointment;
+      return { modifiedCount: 1 };
+    }
+    return { modifiedCount: 0 };
   });
   context.mock.method(Appointment, "findOne", async (filter) => {
     const appointment = appointments.get(String(filter._id));
@@ -116,9 +172,14 @@ test("doctor appointment transitions are atomic, audited, notified, and terminal
     assert.equal(accept.status, 409);
 
     const checkInId = "507f1f77bcf86cd799439019";
+    const laterCheckInId = "507f1f77bcf86cd799439021";
     appointments.set(checkInId, makeAppointment(checkInId, "pending", today, "00:01"));
     assert.equal((await status(checkInId, { status: "confirmed" })).status, 200);
     assert.equal((await status(checkInId, { status: "checked-in" })).status, 200);
+    appointments.set(laterCheckInId, makeAppointment(laterCheckInId, "checked-in", today, "00:02"));
+    const outOfOrderStart = await status(laterCheckInId, { status: "in-consultation" });
+    assert.equal(outOfOrderStart.status, 409);
+    assert.equal(appointments.get(laterCheckInId).status, "checked-in");
     assert.equal((await status(checkInId, { status: "in-consultation" })).status, 200);
     assert.equal((await fetch(`${base}/${checkInId}/complete`, { method: "PATCH", headers })).status, 200);
     assert.equal(appointments.get(checkInId).status, "completed");

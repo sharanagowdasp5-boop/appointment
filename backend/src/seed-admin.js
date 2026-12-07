@@ -11,11 +11,14 @@ const password = process.env.ADMIN_PASSWORD;
 if (!email || !password) {
   throw new Error("Set ADMIN_EMAIL and ADMIN_PASSWORD in the backend environment.");
 }
+if (password.length < 16 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+  throw new Error("ADMIN_PASSWORD must be at least 16 characters and include uppercase, lowercase, a number, and a symbol.");
+}
 
 await connectDB();
 
 try {
-  const existing = await User.findOne({ email }).select("+passwordHash");
+  const existing = await User.findOne({ email }).select("+passwordHash +tokenVersion");
   if (existing && !adminRoles.includes(existing.role)) {
     throw new Error("The configured admin email belongs to a non-admin account; refusing to change its role.");
   }
@@ -24,6 +27,7 @@ try {
   if (existing) {
     existing.name = process.env.ADMIN_NAME?.trim() || "MediBook Admin";
     existing.passwordHash = passwordHash;
+    existing.tokenVersion = (existing.tokenVersion || 0) + 1;
     existing.isActive = true;
     await existing.save();
     console.log("Configured admin account updated in MongoDB.");

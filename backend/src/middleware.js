@@ -31,8 +31,13 @@ export const requireAuth = asyncHandler(async (request, _response, next) => {
   } catch {
     throw new AppError(401, "Your session has expired. Please sign in again.");
   }
-  const user = await User.findById(claims.sub);
+  const userQuery = User.findById(claims.sub);
+  const user = typeof userQuery?.select === "function"
+    ? await userQuery.select("+tokenVersion")
+    : await userQuery;
   if (!user || !user.isActive) throw new AppError(401, "This account is unavailable.");
+  if (claims.role && claims.role !== user.role) throw new AppError(401, "Your session is no longer valid.");
+  if ((claims.tokenVersion || 0) !== (user.tokenVersion || 0)) throw new AppError(401, "Your session has expired. Please sign in again.");
   request.user = user;
   request.patient = user.role === "patient" ? await Patient.findOne({ user: user._id }) : null;
   return next();

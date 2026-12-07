@@ -1,7 +1,0 @@
-$kind: http-request
-method: PATCH
-url: '{{baseUrl}}/api/notifications/:id/read'
-order: 2000
-pathVariables:
-  - key: id
-    value: '{{notificationId}}'

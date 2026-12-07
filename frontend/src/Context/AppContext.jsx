@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
 const AppContext = createContext(null);
 
@@ -11,11 +11,11 @@ export function AppProvider({ children }) {
     }
   });
 
-  const signOut = () => {
+  const signOut = useCallback(() => {
     localStorage.removeItem("medibook-token");
     localStorage.removeItem("medibook-user");
     setUser(null);
-  };
+  }, []);
 
   const value = useMemo(() => ({ user, setUser, signOut }), [user]);
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

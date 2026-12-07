@@ -17,6 +17,7 @@ export default function Home() {
   const [specialities, setSpecialities] = useState(commonSpecialties);
   const [specialityError, setSpecialityError] = useState("");
   const [search, setSearch] = useState("");
+  const [searchType, setSearchType] = useState("doctors");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -42,7 +43,8 @@ export default function Home() {
 
   const submitSearch = (event) => {
     event.preventDefault();
-    navigate(`/doctors${search.trim() ? `?q=${encodeURIComponent(search.trim())}` : ""}`);
+    const destination = searchType === "hospitals" ? "/hospitals" : "/doctors";
+    navigate(`${destination}${search.trim() ? `?q=${encodeURIComponent(search.trim())}` : ""}`);
   };
   const displayedSpecialities = [...new Set([...doctors.map((doctor) => doctor.speciality).filter(Boolean), ...specialities])].slice(0, 6);
 
@@ -53,10 +55,14 @@ export default function Home() {
           <div className="hero-pill"><span /> CARE THAT COMES FIRST</div>
           <h1>Care that moves<br />you <em>forward.</em></h1>
           <p>Find a specialist, compare real profiles, and request an appointment that fits your schedule.</p>
+          <div className="hero-search-tabs" role="group" aria-label="Choose what to search">
+            <button type="button" aria-pressed={searchType === "doctors"} className={searchType === "doctors" ? "active" : ""} onClick={() => setSearchType("doctors")}>Doctors</button>
+            <button type="button" aria-pressed={searchType === "hospitals"} className={searchType === "hospitals" ? "active" : ""} onClick={() => setSearchType("hospitals")}>Hospitals</button>
+          </div>
           <form className="hero-search" onSubmit={submitSearch}>
             <span className="search-icon" aria-hidden="true">⌕</span>
-            <input aria-label="Search doctors, specialties, or hospitals" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Doctor, specialty, or hospital" />
-            <button type="submit" className="button button-primary">Find care <span className="button-arrow" aria-hidden="true">→</span></button>
+            <input aria-label={searchType === "hospitals" ? "Search hospitals by name or city" : "Search doctors by name, specialty, or hospital"} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={searchType === "hospitals" ? "Hospital name or city" : "Doctor, specialty, or hospital"} />
+            <button type="submit" className="button button-primary">{searchType === "hospitals" ? "Find hospitals" : "Find care"} <span className="button-arrow" aria-hidden="true">→</span></button>
           </form>
           <div className="hero-proof">
             <span className="hero-proof-icon" aria-hidden="true">✓</span>

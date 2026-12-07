@@ -35,6 +35,7 @@ export default function useAppointmentUpdates(onUpdate, onAvailabilityUpdate) {
     socket.on("disconnect", () => { if (active) setConnection("polling"); });
     socket.on("connect_error", () => { if (active) setConnection("polling"); });
     socket.on("appointment:update", refresh);
+    socket.on("queue:update", refresh);
     socket.on("availability:update", refreshAvailability);
 
     return () => {
