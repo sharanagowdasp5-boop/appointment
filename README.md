@@ -3,6 +3,7 @@
 MediBook is a full-stack hospital appointment application with a responsive React/Vite/Tailwind frontend and a Node/Express/MongoDB API. Patients can search and sort clinicians, request and manage appointments, view scheduled visits in a calendar, export their visit list, keep family contact profiles, and review their care history. Approved doctors can manage appointment requests and dated availability, create encrypted clinical records and prescriptions for completed visits, and view verified payment totals and patient reviews. Administrators manage users, clinician verification, hospitals, departments, appointments, exports, and analytics.
 Administrators can use `/admin` (also available at `/dashboard`). The `staff_admin` role is supported alongside the existing administrator roles; only server-provisioned accounts can use administrative APIs.
 The admin dashboard includes hospital bed inventories. Staff enter verified capacity and current occupancy per hospital; the dashboard computes availability and refreshes saved figures every 30 seconds. It is not connected to an external hospital information system, so figures must be updated by authorized staff.
+Patients can search hospitals and review live room/bed availability, facilities, and verified contact details before submitting an admission request. Requests remain pending without reserving inventory. Authorized hospital staff review requests; approval atomically reserves a matching available bed, admission confirmation marks it occupied, and discharge releases it. Public availability returns aggregate counts, never occupied room or bed identifiers. Admins manage rooms, prices, facilities, images, and room-to-bed inventory from the role dashboards.
 The doctor workspace uses database-backed appointment, review, and verified payment data. Doctors can review and search paginated appointments, manage a daily/weekly/monthly calendar, accept or decline requests, check in patients, start and complete consultations, record no-shows, cancel or reschedule with reasons, view authorized patient history, request follow-ups, and block availability dates. Slot changes are published through authenticated Socket.IO events with polling fallback. Availability is published for individual dates; recurring workweeks, video-call service, payout settlement, and AI-assisted clinical documentation are not connected. Prescriptions are stored as encrypted records and can be printed or saved as PDF through the browser.
 
 The application also includes Razorpay checkout, in-app notification management, encrypted medical-record storage, patient reviews, and a Gemini-powered hospital-information assistant. Patients can add self-reported history, upload and organize PDF/JPEG/PNG reports in authenticated Cloudinary storage, and grant or revoke access for treating doctors. Previews and downloads use five-minute signed URLs. Doctors can access their own records and patient-shared records only for an assigned active care relationship. Administrators can monitor storage and access metadata without viewing clinical contents; the configured retention policy is manual with no automatic deletion. The assistant is restricted to public hospital/department information and appointment navigation; it does not diagnose, triage, or recommend treatment.
@@ -156,6 +157,15 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `GET` | `/api/beds`, `/api/beds/options` | Authenticated per-bed inventory, filtered status totals, and scoped hospital/department/filter options; receptionists and hospital admins are restricted to their assigned hospital |
 | `POST`, `PATCH` | `/api/beds`, `/api/beds/:id` | Admin or hospital-admin bed creation and detail/status updates; bed numbers are unique within each hospital |
 | `POST` | `/api/beds/:id/assign`, `/api/beds/:id/discharge` | Admin, hospital-admin, or assigned-hospital receptionist changes between available/reserved and occupied/available; operations are audited |
+| `GET` | `/api/admissions/hospitals`, `/api/admissions/hospitals/:id`, `/api/admissions/room-types` | Public hospital search, aggregate live inventory, and supported room categories |
+| `GET` | `/api/admissions/rooms` | Staff room inventory, scoped to the receptionist or hospital administrator's assigned hospital |
+| `POST`, `PATCH` | `/api/admissions/rooms`, `/api/admissions/rooms/:id` | Admin/hospital-admin room creation and updates, including type, facilities, price, and status |
+| `POST` | `/api/admissions/rooms/:id/image` | Admin/hospital-admin room image upload |
+| `GET`, `POST` | `/api/admissions/bookings/me`, `/api/admissions/bookings` | Patient's own booking history and patient admission request creation |
+| `PATCH` | `/api/admissions/bookings/:id/cancel` | Patient cancels their own eligible pending admission request |
+| `GET` | `/api/admissions/bookings` | Staff admission queue with current matching-bed counts and hospital-scoped access |
+| `PATCH` | `/api/admissions/bookings/:id/status` | Staff review or reject requests through validated status transitions |
+| `POST` | `/api/admissions/bookings/:id/approve`, `/confirm`, `/discharge` | Staff allocates a bed on approval, confirms admission, and releases bed inventory on discharge |
 | `GET` | `/api/admin/queues/live?date=YYYY-MM-DD` | Authorized staff overview of active daily queues across clinics |
 | `PATCH` | `/api/admin/hospitals/:id/beds` | Update validated total, occupied, ICU, and emergency bed counts; changes are audited |
 | `GET`, `POST` | `/api/admin/patients` | Search/paginate patient profiles or create a patient account |
@@ -193,7 +203,7 @@ npm run lint
 npm run build
 ```
 
-The backend tests cover model/index constraints, registration validation, appointment workflow transitions, a mocked concurrent booking race, and hospital-time calculations. The race test verifies route-level handling of competing requests; verify concurrency against the configured MongoDB deployment before production.
+The backend tests cover model/index constraints, registration validation, appointment and admission workflow transitions, competing booking approvals, patient privacy, public inventory privacy, and hospital-time calculations. MongoDB-backed admission allocation must use a deployment that supports transactions (such as an Atlas replica set).
 
 ## GitHub and Render deployment
 

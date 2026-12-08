@@ -4,8 +4,8 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { formatDoctorExperience } from "../services/formatDoctorExperience";
 import { commonSpecialties } from "../services/specialties";
-import DoctorImage from "../components/DoctorImage";
-import DoctorCardSkeleton from "../components/DoctorCardSkeleton";
+import DoctorImage from "../Components/DoctorImage";
+import DoctorCardSkeleton from "../Components/DoctorCardSkeleton";
 
 const hasFee = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
 

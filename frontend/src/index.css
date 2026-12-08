@@ -4278,6 +4278,162 @@ body {
 }
 @media (max-width: 480px) {
   .bed-management-page { padding-right: 11px; padding-left: 11px; }
+}
+
+.patient-admissions-page,
+.admission-management-page { width: min(1120px, 100%); margin: 0 auto; padding: 28px 20px 70px; color: #233b5c; }
+.patient-admissions-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 22px; }
+.patient-admissions-heading h1 { margin: 5px 0 7px; color: #17365e; font-size: clamp(28px, 4vw, 38px); letter-spacing: -.8px; }
+.patient-admissions-heading p { max-width: 700px; margin: 0; color: #71829a; font-size: 14px; line-height: 1.6; }
+.admission-eyebrow { color: #3876b8; font-size: 10px; font-weight: 800; letter-spacing: 1.15px; }
+.admission-live-status { display: flex; align-items: center; gap: 7px; padding: 9px 12px; border: 1px solid #d5e9df; border-radius: 999px; color: #16835d; background: #f0faf5; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.admission-live-status i { width: 7px; height: 7px; border-radius: 50%; background: #1aaf78; box-shadow: 0 0 0 4px #d8f4e7; }
+.admission-live-status small { color: #729182; font-size: 10px; font-weight: 500; }
+.admission-search-form { display: grid; grid-template-columns: minmax(180px, 1.4fr) minmax(130px, 1fr) repeat(4, minmax(120px, 1fr)); align-items: end; gap: 12px; margin-bottom: 22px; padding: 16px; border: 1px solid #e0eaf5; border-radius: 16px; background: #fff; box-shadow: 0 7px 22px rgb(26 58 99 / 4%); }
+.patient-admissions-page label,
+.admission-management-page label { display: grid; gap: 6px; color: #526984; font-size: 12px; font-weight: 700; }
+.patient-admissions-page input,
+.patient-admissions-page select,
+.patient-admissions-page textarea,
+.admission-management-page input,
+.admission-management-page select { width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid #d9e3ef; border-radius: 9px; color: #273f5f; background: #fff; font: inherit; font-size: 13px; }
+.patient-admissions-page textarea { resize: vertical; }
+.admission-button { display: inline-flex; min-height: 39px; align-items: center; justify-content: center; gap: 6px; padding: 9px 13px; border: 1px solid transparent; border-radius: 9px; font: inherit; font-size: 12px; font-weight: 700; text-decoration: none; cursor: pointer; transition: background .15s ease, transform .15s ease; }
+.admission-button:disabled { opacity: .6; cursor: not-allowed; }
+.admission-button:not(:disabled):hover { transform: translateY(-1px); }
+.admission-button-primary { color: #fff; background: #2672c9; }
+.admission-button-primary:hover:not(:disabled) { background: #1c5eaa; }
+.admission-button-light { border-color: #dce6f1; color: #3e5b7c; background: #fff; }
+.admission-button-danger { border-color: #f0cece; color: #b44444; background: #fff7f7; }
+.admission-hospital-list,
+.admission-booking-list { display: grid; gap: 16px; }
+.admission-hospital-card { overflow: hidden; border: 1px solid #e0e9f4; border-radius: 17px; background: #fff; box-shadow: 0 8px 25px rgb(25 57 98 / 5%); }
+.admission-hospital-image { display: block; width: 100%; height: 190px; object-fit: cover; background: linear-gradient(130deg, #eaf3ff, #edf9f7); }
+.admission-hospital-placeholder { display: grid; place-items: center; color: #397cc1; font-size: 66px; font-weight: 300; }
+.admission-hospital-body { padding: 18px; }
+.admission-hospital-heading,
+.admission-booking-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.admission-hospital-heading h2,
+.admission-booking-heading h2 { margin: 4px 0; color: #203c61; font-size: 20px; }
+.admission-hospital-heading p,
+.admission-booking-heading p { margin: 0; color: #71829a; font-size: 12px; }
+.admission-hospital-type { color: #3c78b4; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .8px; }
+.admission-availability { display: inline-flex; align-items: center; width: fit-content; padding: 5px 8px; border-radius: 999px; font-size: 10px; font-weight: 750; white-space: nowrap; }
+.admission-available { color: #14734f; background: #e8f7ef; }
+.admission-limited { color: #9a6014; background: #fff3dc; }
+.admission-unavailable { color: #a63d3d; background: #ffebeb; }
+.admission-contact { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0; color: #60738b; font-size: 12px; }
+.admission-contact a { color: #2874bd; font-weight: 700; }
+.admission-card-section { margin-top: 16px; padding-top: 14px; border-top: 1px solid #edf1f6; }
+.admission-card-section h3 { margin: 0 0 10px; color: #395675; font-size: 13px; }
+.admission-bed-grid,
+.admission-room-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 9px; }
+.admission-bed-type,
+.admission-room-type { display: grid; justify-items: start; gap: 6px; padding: 11px; border: 1px solid #e8eef5; border-radius: 11px; background: #fbfdff; }
+.admission-bed-type > span:first-child,
+.admission-room-type > span:first-child { color: #304d6d; font-size: 12px; font-weight: 750; text-transform: capitalize; }
+.admission-bed-type small,
+.admission-room-type small { color: #78889a; font-size: 10px; line-height: 1.45; }
+.admission-chip-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.admission-chip-list > span { padding: 6px 9px; border-radius: 999px; color: #416487; background: #eff5fb; font-size: 10px; }
+.admission-muted { color: #75869a; font-size: 12px; }
+.admission-inventory-updated { display: block; margin-top: 8px; color: #7a8b9e; font-size: 10px; }
+.admission-card-actions,
+.admission-staff-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.admission-details ul { display: grid; gap: 7px; padding-left: 18px; color: #49627c; font-size: 12px; }
+.admission-details li small { color: #71829a; }
+.admission-loading,
+.admission-empty { padding: 28px 18px; border: 1px dashed #d9e4ef; border-radius: 14px; color: #6d8199; text-align: center; background: #fbfdff; }
+.admission-empty strong { display: block; margin-bottom: 6px; color: #385676; }
+.admission-empty p { margin: 0 0 12px; font-size: 12px; }
+.admission-notice,
+.admission-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; padding: 11px 13px; border-radius: 10px; font-size: 12px; }
+.admission-notice { color: #206949; background: #eaf8f0; }
+.admission-error { color: #a33e3e; background: #fff0f0; }
+.admission-notice button,
+.admission-error button { border: 0; color: inherit; background: transparent; font: inherit; font-weight: 700; cursor: pointer; }
+.admission-booking-card,
+.admission-staff-card { padding: 18px; border: 1px solid #e1eaf4; border-radius: 15px; background: #fff; box-shadow: 0 7px 23px rgb(25 57 98 / 4%); }
+.admission-status { padding: 6px 10px; border-radius: 999px; font-size: 10px; font-weight: 800; white-space: nowrap; }
+.admission-status-pending { color: #9a6014; background: #fff2d6; }
+.admission-status-under_review { color: #356cae; background: #eaf3ff; }
+.admission-status-approved,
+.admission-status-confirmed { color: #16704f; background: #e5f7ee; }
+.admission-status-rejected,
+.admission-status-cancelled { color: #9f4141; background: #ffeded; }
+.admission-status-completed { color: #536982; background: #eef2f6; }
+.admission-booking-facts { display: flex; flex-wrap: wrap; gap: 9px 20px; margin-top: 15px; color: #72849a; font-size: 11px; }
+.admission-booking-facts strong { display: block; margin-top: 4px; color: #365473; font-size: 12px; }
+.admission-history-timeline { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 15px; padding-top: 12px; border-top: 1px solid #edf1f6; }
+.admission-history-timeline > span { display: flex; align-items: center; gap: 6px; color: #70839a; font-size: 10px; }
+.admission-history-timeline i { width: 6px; height: 6px; border-radius: 50%; background: #4b8acc; }
+.admission-dialog-backdrop { position: fixed; z-index: 1200; inset: 0; display: grid; place-items: center; overflow-y: auto; padding: 20px; background: rgb(17 33 54 / 55%); }
+.admission-dialog { width: min(620px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; padding: 22px; border-radius: 17px; background: #fff; box-shadow: 0 24px 80px rgb(10 27 47 / 28%); }
+.admission-dialog header { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.admission-dialog h2 { margin: 5px 0; color: #203c61; font-size: 22px; }
+.admission-dialog header p { margin: 0; color: #71829a; font-size: 12px; }
+.admission-close { width: 34px; height: 34px; border: 1px solid #e0e8f1; border-radius: 9px; color: #536982; background: #fff; font-size: 22px; cursor: pointer; }
+.admission-dialog form { display: grid; gap: 13px; }
+.admission-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.admission-estimate { display: grid; gap: 4px; padding: 12px; border-radius: 10px; color: #59718c; background: #f3f8fd; font-size: 11px; }
+.admission-estimate strong { color: #1e5d9e; font-size: 18px; }
+.admission-estimate small { color: #71829a; }
+.admission-form-note { margin: 0; color: #8a641e; font-size: 11px; line-height: 1.5; }
+.admission-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 5px; }
+.admission-management-page { display: grid; gap: 17px; }
+.admission-management-page .patient-admissions-heading { margin-bottom: 0; }
+.admission-staff-card h2 { margin: 0 0 14px; color: #234264; font-size: 18px; }
+.admission-staff-card > p { color: #73869b; font-size: 12px; }
+.admission-staff-card > .admission-form-grid { align-items: end; }
+.admission-staff-actions span { color: #74869a; font-size: 11px; }
+.admission-staff-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+.admission-staff-heading h2 { margin-bottom: 4px; }
+.admission-staff-heading p { margin: 0 0 14px; color: #72839a; font-size: 12px; }
+.admission-staff-heading > span { color: #68809a; font-size: 12px; }
+.admission-room-group { margin-top: 18px; }
+.admission-room-group h3 { color: #355473; font-size: 14px; }
+.admission-room-table { display: grid; gap: 8px; }
+.admission-room-row { display: flex; align-items: center; gap: 12px; padding: 10px; border: 1px solid #e9eef4; border-radius: 11px; }
+.admission-room-row > img,
+.admission-room-image-placeholder { display: grid; width: 50px; height: 44px; flex: 0 0 50px; place-items: center; border-radius: 8px; color: #3976b2; background: #edf5fd; object-fit: cover; font-size: 25px; }
+.admission-room-row-main { display: grid; flex: 1; gap: 4px; }
+.admission-room-row-main strong { color: #355473; font-size: 12px; }
+.admission-room-row-main small { color: #78899b; font-size: 10px; }
+.admission-upload-control { position: relative; overflow: hidden; padding: 8px 9px; border: 1px solid #dce6f1; border-radius: 8px; color: #426487; font-size: 10px !important; cursor: pointer; }
+.admission-upload-control input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.admission-checkbox { display: flex !important; align-items: center; gap: 8px !important; }
+.admission-checkbox input { width: auto; }
+.admission-staff-filter { display: flex; align-items: end; justify-content: space-between; gap: 14px; padding: 14px; border: 1px solid #e1eaf4; border-radius: 12px; background: #fff; }
+.admission-staff-filter label { width: min(260px, 100%); }
+.admission-staff-filter > span { padding-bottom: 10px; color: #75869a; font-size: 11px; }
+.admission-reason { margin: 13px 0 0; color: #647a91; font-size: 12px; line-height: 1.6; }
+
+@media (max-width: 760px) {
+  .patient-admissions-page,
+  .admission-management-page { padding: 18px 12px 86px; }
+  .patient-admissions-heading { flex-direction: column; }
+  .admission-search-form { grid-template-columns: 1fr 1fr; }
+  .admission-search-form .admission-button { width: 100%; }
+  .admission-hospital-heading,
+  .admission-booking-heading { flex-direction: column; }
+  .admission-hospital-image { height: 150px; }
+  .admission-hospital-body,
+  .admission-booking-card,
+  .admission-staff-card { padding: 14px; }
+  .admission-form-grid { grid-template-columns: 1fr; }
+  .admission-room-row { align-items: flex-start; flex-wrap: wrap; }
+  .admission-room-row-main { min-width: calc(100% - 65px); }
+  .admission-staff-filter { align-items: stretch; flex-direction: column; }
+  .admission-staff-filter label { width: 100%; }
+  .admission-staff-filter > span { padding: 0; }
+  .admission-dialog { padding: 17px; }
+}
+
+@media (max-width: 430px) {
+  .admission-search-form { grid-template-columns: 1fr; }
+  .admission-card-actions > * { flex: 1 1 100%; }
+  .admission-dialog-backdrop { padding: 8px; }
+  .admission-dialog { max-height: calc(100vh - 16px); }
   .bed-page-header h1 { font-size: 25px; }
   .bed-page-header p { font-size: 12px; }
   .bed-header-actions { width: 100%; }

@@ -23,7 +23,7 @@ router.get("/:id/details", authorize("doctor", "staff_admin", "admin", "super_ad
 
 router.post("/", requirePatient, validate(bookingSchema), asyncHandler(appointmentsHandler8));
 
-router.patch("/:id/status", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), validate(statusSchema), asyncHandler(appointmentsHandler9));
+router.patch("/:id/status", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin"), validate(statusSchema), asyncHandler(appointmentsHandler9));
 
 router.patch("/:id/cancel", authorize("patient", "doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), validate(cancellationSchema), asyncHandler(appointmentsHandler10));
 

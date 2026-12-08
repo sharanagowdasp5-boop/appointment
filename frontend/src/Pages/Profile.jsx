@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useApp } from "../contexts/AppContext";
-import DoctorImage from "../components/DoctorImage";
+import DoctorImage from "../Components/DoctorImage";
 
 const emptyFamilyForm = { name: "", relationship: "", dateOfBirth: "", gender: "", phone: "" };
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useApp } from "../contexts/AppContext";
 import { api } from "../api/client";
-import LogoMark from "../components/LogoMark";
+import LogoMark from "../Components/LogoMark";
 import heroCareTeam from "../assets/header_img.png";
 import { getLoginDestination, isStaffRoleAllowedForPortal, STAFF_LOGIN_OPTIONS } from "../services/roleRouting";
 

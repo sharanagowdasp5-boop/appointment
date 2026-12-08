@@ -19,6 +19,7 @@ export const bedListQuerySchema = z.object({
 
 export const createBedSchema = z.object({
   hospital: objectId,
+  room: objectId.optional(),
   department: objectId.optional(),
   bedNumber: z.string().trim().min(1).max(40),
   ward: z.string().trim().min(1).max(80),
@@ -27,7 +28,7 @@ export const createBedSchema = z.object({
   status: bedStatus.default("available"),
 }).strict();
 
-export const updateBedSchema = createBedSchema.omit({ hospital: true }).partial().refine(
+export const updateBedSchema = createBedSchema.omit({ hospital: true }).extend({ room: objectId.nullable().optional() }).partial().refine(
   (value) => Object.keys(value).length > 0,
   "Provide at least one bed field to update.",
 );

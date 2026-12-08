@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useApp } from "../contexts/AppContext";
-import DoctorImage from "../components/DoctorImage";
+import DoctorImage from "../Components/DoctorImage";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
 import { api, formatDate, hospitalDate } from "../api/client";
 
@@ -63,6 +63,7 @@ export default function PatientDashboard() {
           <div className="patient-welcome-actions">
             <Link className="button button-primary" to="/doctors">Find a doctor <span aria-hidden="true">→</span></Link>
             <Link className="button button-glass" to="/my-appointment">View appointments</Link>
+            <Link className="button button-glass" to="/patient/quick-book">Quick book a bed</Link>
           </div>
         </div>
         <div className="patient-welcome-art" aria-hidden="true">
@@ -116,6 +117,8 @@ export default function PatientDashboard() {
           <div className="patient-quick-actions">
             <Link to="/doctors"><span className="quick-care-icon doctor">✚</span><span><strong>Book a visit</strong><small>Browse verified clinicians</small></span><i aria-hidden="true">→</i></Link>
             <Link to="/hospitals"><span className="quick-care-icon hospital">⌂</span><span><strong>Find a hospital</strong><small>Explore care locations</small></span><i aria-hidden="true">→</i></Link>
+            <Link to="/patient/quick-book"><span className="quick-care-icon hospital">+</span><span><strong>Quick bed booking</strong><small>Check availability and request admission</small></span><i aria-hidden="true">→</i></Link>
+            <Link to="/patient/bookings"><span className="quick-care-icon doctor">◷</span><span><strong>My admission requests</strong><small>Track hospital review and status</small></span><i aria-hidden="true">→</i></Link>
             <Link to="/emergency"><span className="quick-care-icon emergency">!</span><span><strong>Urgent assistance</strong><small>Emergency contacts and help</small></span><i aria-hidden="true">→</i></Link>
           </div>
         </section>

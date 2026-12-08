@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { useApp } from "../contexts/AppContext";
 import { approximateTravelMinutes, directionsUrl, distanceInKilometers, getBrowserLocation } from "../services/geo";
 
-const LocationMap = lazy(() => import("../components/LocationMap.jsx"));
+const LocationMap = lazy(() => import("../Components/LocationMap.jsx"));
 
 export default function Emergency() {
   const { user } = useApp();

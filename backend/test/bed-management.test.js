@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { AuditLog, Bed, Department, Hospital, User } from "../src/models/index.js";
+import { AuditLog, Bed, Department, Hospital, Room, User } from "../src/models/index.js";
 import { errorHandler } from "../src/middleware/index.js";
 import bedsRouter from "../src/routes/beds.js";
 
@@ -127,6 +127,7 @@ test("receptionists can only see and operate beds in their assigned hospital", a
 test("receptionist bed options are restricted to their assigned hospital", async (context) => {
   let hospitalFilter;
   let departmentFilter;
+  let roomFilter;
   const distinctFilters = {};
   context.mock.method(Hospital, "find", (filter) => {
     hospitalFilter = filter;
@@ -135,6 +136,10 @@ test("receptionist bed options are restricted to their assigned hospital", async
   context.mock.method(Department, "find", (filter) => {
     departmentFilter = filter;
     return queryResult([{ _id: "department-1", name: "Emergency", hospital: hospitalId }]);
+  });
+  context.mock.method(Room, "find", (filter) => {
+    roomFilter = filter;
+    return queryResult([]);
   });
   context.mock.method(Bed, "distinct", async (field, filter) => {
     distinctFilters[field] = filter;
@@ -148,6 +153,7 @@ test("receptionist bed options are restricted to their assigned hospital", async
   assert.equal(response.status, 200);
   assert.deepEqual(hospitalFilter, { isActive: true, _id: hospitalId });
   assert.deepEqual(departmentFilter, { hospital: { $in: [hospitalId] } });
+  assert.deepEqual(roomFilter, { hospital: { $in: [hospitalId] }, status: "active" });
   assert.deepEqual(distinctFilters, { ward: { hospital: hospitalId }, floor: { hospital: hospitalId } });
   assert.deepEqual((await response.json()).hospitals.map((hospital) => hospital.name), ["Assigned Hospital"]);
 });

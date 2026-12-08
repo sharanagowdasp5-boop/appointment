@@ -18,6 +18,7 @@ const parseId = (value) => {
 };
 const appointmentStatuses = ["pending", "confirmed", "checked-in", "in-consultation", "completed", "rejected", "cancelled", "no-show"];
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const normalizeDepartmentName = (name) => name.normalize("NFKC").trim().toLowerCase();
 const patientPopulate = { path: "user", select: "name email phone isActive createdAt" };
 const appointmentPopulate = [
   { path: "doctor", select: "name speciality image fees" },
@@ -96,9 +97,6 @@ async function assertDepartmentNameAvailable(hospitalId, name, excludedId) {
   if (await Department.exists(filter)) {
     throw new AppError(409, "A department with this name already exists at the selected hospital.");
   }
-  function normalizeDepartmentName(name) {
-    return name.normalize("NFKC").trim().toLowerCase();
-  }
 }
 async function assertDepartmentCodeAvailable(hospitalId, departmentCode, excludedId) {
   if (!departmentCode) return;
@@ -137,8 +135,6 @@ async function assignDepartmentDoctors(department, doctorIds) {
       { $set: { department: department._id } },
     );
   }
-  department.assignedDoctors = uniqueIds;
-  await department.save();
 }
 function departmentWriteConflict(error) {
   if (error?.code !== 11000) return error;

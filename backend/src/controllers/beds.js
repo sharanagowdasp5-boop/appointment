@@ -1,4 +1,4 @@
-import { AuditLog, Bed, Department, Hospital } from "../models/index.js";
+import { AuditLog, Bed, Department, Hospital, Room } from "../models/index.js";
 import { AppError, objectId } from "../middleware/index.js";
 import { BED_STATUSES, BED_TYPES } from "../constants/bed-management.js";
 
@@ -62,19 +62,40 @@ async function assertDepartmentInHospital(departmentId, hospitalId) {
   }
 }
 
+async function assertRoomInHospital(roomId, hospitalId, bedType) {
+  if (!roomId) return;
+  const room = await Room.findOne({ _id: roomId, hospital: hospitalId, status: "active" }).select("roomType");
+  if (!room) throw new AppError(404, "The selected active room does not belong to this hospital.");
+  const expectedType = {
+    general_ward: "general",
+    semi_private: "semi_private",
+    private_room: "private",
+    deluxe_room: "private",
+    icu_room: "icu",
+    maternity_room: "maternity",
+    pediatric_room: "pediatric",
+  }[room.roomType];
+  if (expectedType && bedType !== expectedType) {
+    throw new AppError(400, "The bed category must match its room category.");
+  }
+}
+
 export async function listBedOptions(request, response) {
   const scope = hospitalScope(request.user);
   const hospitalFilter = { isActive: true, ...(scope ? { _id: scope } : {}) };
   const hospitals = await Hospital.find(hospitalFilter).select("_id name").sort({ name: 1 }).lean();
   const hospitalIds = hospitals.map((hospital) => hospital._id);
-  const [departments, wards, floors] = await Promise.all([
+  const [departments, wards, floors, rooms] = await Promise.all([
     hospitalIds.length
       ? Department.find({ hospital: { $in: hospitalIds } }).select("_id name hospital").sort({ name: 1 }).lean()
       : [],
     Bed.distinct("ward", scope ? { hospital: scope } : {}),
     Bed.distinct("floor", scope ? { hospital: scope } : {}),
+    hospitalIds.length
+      ? Room.find({ hospital: { $in: hospitalIds }, status: "active" }).select("_id hospital roomNumber roomType floor").sort({ roomNumber: 1 }).lean()
+      : [],
   ]);
-  return response.json({ hospitals, departments, wards, floors, bedTypes: BED_TYPES, statuses: BED_STATUSES });
+  return response.json({ hospitals, departments, wards, floors, rooms, bedTypes: BED_TYPES, statuses: BED_STATUSES });
 }
 
 export async function listBeds(request, response) {
@@ -101,6 +122,8 @@ export async function listBeds(request, response) {
       .limit(query.pageSize)
       .populate("hospital", "name")
       .populate("department", "name")
+      .populate("room", "roomNumber roomType floor")
+      .populate("admissionBooking", "bookingId status")
       .lean(),
     Bed.countDocuments(filter),
     Promise.all(BED_STATUSES.map(async (status) => [status, await Bed.countDocuments({ ...filter, status })])),
@@ -129,6 +152,7 @@ export async function createBed(request, response) {
   const hospitalId = hospitalScope(request.user, request.body.hospital);
   await assertActiveHospital(hospitalId);
   await assertDepartmentInHospital(request.body.department, hospitalId);
+  await assertRoomInHospital(request.body.room, hospitalId, request.body.bedType);
   const now = new Date();
   const bed = await Bed.create({
     ...request.body,
@@ -142,7 +166,13 @@ export async function createBed(request, response) {
 export async function updateBed(request, response) {
   const id = parseId(request.params.id);
   const currentBed = await findBed(request, id);
+  if (currentBed.admissionBooking) {
+    throw new AppError(409, "Beds assigned to an admission request must be managed from the admission workflow.");
+  }
   if (request.body.department) await assertDepartmentInHospital(request.body.department, currentBed.hospital);
+  const roomId = Object.prototype.hasOwnProperty.call(request.body, "room") ? request.body.room : currentBed.room;
+  const bedType = request.body.bedType || currentBed.bedType;
+  if (roomId) await assertRoomInHospital(roomId, currentBed.hospital, bedType);
   if (currentBed.status === "occupied" && request.body.status) {
     throw new AppError(409, "Discharge this bed before changing its status.");
   }
@@ -168,7 +198,7 @@ export async function updateBed(request, response) {
 
 export async function assignBed(request, response) {
   const id = parseId(request.params.id);
-  const filter = { _id: id, ...bedFilterForUser(request.user), status: { $in: ["available", "reserved"] } };
+  const filter = { _id: id, ...bedFilterForUser(request.user), status: { $in: ["available", "reserved"] }, admissionBooking: null };
   const now = new Date();
   const bed = await Bed.findOneAndUpdate(
     filter,
@@ -188,14 +218,14 @@ export async function dischargeBed(request, response) {
   const id = parseId(request.params.id);
   const now = new Date();
   const bed = await Bed.findOneAndUpdate(
-    { _id: id, ...bedFilterForUser(request.user), status: "occupied" },
+    { _id: id, ...bedFilterForUser(request.user), status: "occupied", admissionBooking: null },
     { $set: { status: "available", assignedAt: null, lastDischargedAt: now, statusUpdatedAt: now } },
     { new: true, runValidators: true },
   );
   if (!bed) {
     const existing = await Bed.exists({ _id: id, ...bedFilterForUser(request.user) });
     if (!existing) throw new AppError(404, "Bed was not found.");
-    throw new AppError(409, "Only an occupied bed can be discharged.");
+    throw new AppError(409, "Only an occupied bed that is not managed by an admission request can be discharged.");
   }
   await writeBedAudit(request, "bed.discharged", bed);
   return response.json({ bed });

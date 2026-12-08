@@ -11,6 +11,8 @@ export const BED_EDITABLE_STATUSES = Object.freeze(BED_STATUSES.filter((status) 
 
 export const BED_TYPES = Object.freeze([
   "general",
+  "semi_private",
+  "private",
   "icu",
   "emergency",
   "maternity",

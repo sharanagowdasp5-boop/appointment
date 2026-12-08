@@ -5,10 +5,10 @@ The patient, doctor, and administrator interfaces are in `src/`. This React/Vite
 ## Source layout
 
 - `src/api/` contains the shared HTTP client.
-- `src/components/` contains reusable interface components.
+- `src/Components/` contains reusable interface components.
 - `src/contexts/` and `src/hooks/` contain shared application state and hooks.
 - `src/layouts/` contains the application shell.
-- `src/pages/` contains patient, doctor, receptionist, administrator, and public screens.
+- `src/Pages/` contains patient, doctor, receptionist, administrator, and public screens, including hospital search and admission booking.
 - `src/routes/` contains route definitions and access-based routing.
 - `src/services/` contains shared domain utilities and client-side services.
 - `src/assets/` contains images, icons, and bundled asset manifests.

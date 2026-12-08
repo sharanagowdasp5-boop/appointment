@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import DoctorImage from "../components/DoctorImage";
+import DoctorImage from "../Components/DoctorImage";
 import { useApp } from "../contexts/AppContext";
 import { api, formatDate, hospitalDate } from "../api/client";
 import { formatPrescriptionContent } from "../services/medicalRecords";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
-import NotificationBell from "../components/NotificationBell";
+import NotificationBell from "../Components/NotificationBell";
 
 const appointmentStatuses = ["all", "pending", "confirmed", "checked-in", "in-consultation", "completed", "cancelled", "rejected", "no-show"];
 const slotOptions = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"];

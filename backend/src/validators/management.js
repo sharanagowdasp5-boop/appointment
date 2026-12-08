@@ -61,6 +61,9 @@ export const managementRequestSchema2 = z.object({
 
 export const managementRequestSchema3 = z.object({
   name: z.string().trim().min(2).max(120),
+  hospitalType: z.enum(["general", "multispecialty", "specialty", "clinic", "maternity", "pediatric"]).optional(),
+  facilities: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
+  services: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
   description: z.string().max(1000).optional(),
   phone: z.string().max(30).optional(),
   emergencyPhone: z.string().max(30).optional(),
@@ -76,6 +79,9 @@ export const managementRequestSchema3 = z.object({
 
 export const managementRequestSchema4 = z.object({
   name: z.string().trim().min(2).max(120).optional(),
+  hospitalType: z.enum(["general", "multispecialty", "specialty", "clinic", "maternity", "pediatric"]).optional(),
+  facilities: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
+  services: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
   description: z.string().max(1000).optional(),
   phone: z.string().max(30).optional(),
   emergencyPhone: z.string().max(30).optional(),

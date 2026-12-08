@@ -1,35 +1,38 @@
 import { lazy, Suspense } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import About from "../pages/About";
-import Appointment from "../pages/Appointment";
-import AppointmentCalendar from "../pages/AppointmentCalendar";
-import AssistantPage from "../pages/AssistantPage";
-import BedManagement from "../pages/BedManagement";
-import Contact from "../pages/Contact";
-import Cookies from "../pages/Cookies";
-import Doctors from "../pages/Doctors";
-import Emergency from "../pages/Emergency";
-import Faq from "../pages/Faq";
-import Home from "../pages/Home";
-import Hospitals from "../pages/Hospitals";
-import Login from "../pages/Login";
-import MyAppointment from "../pages/MyAppointment";
-import NotificationsPage from "../pages/NotificationsPage";
-import PatientDashboard from "../pages/PatientDashboard";
-import PatientRecords from "../pages/PatientRecords";
-import PaymentHistory from "../pages/PaymentHistory";
-import Privacy from "../pages/Privacy";
-import Profile from "../pages/Profile";
-import ReceptionistDashboard from "../pages/ReceptionistDashboard";
-import StaffDashboard from "../pages/StaffDashboard";
-import Terms from "../pages/Terms";
+import About from "../Pages/About";
+import Appointment from "../Pages/Appointment";
+import AppointmentCalendar from "../Pages/AppointmentCalendar";
+import AssistantPage from "../Pages/AssistantPage";
+import BedManagement from "../Pages/BedManagement";
+import AdmissionManagement from "../Pages/AdmissionManagement";
+import Contact from "../Pages/Contact";
+import Cookies from "../Pages/Cookies";
+import Doctors from "../Pages/Doctors";
+import Emergency from "../Pages/Emergency";
+import Faq from "../Pages/Faq";
+import Home from "../Pages/Home";
+import Hospitals from "../Pages/Hospitals";
+import Login from "../Pages/Login";
+import MyAppointment from "../Pages/MyAppointment";
+import NotificationsPage from "../Pages/NotificationsPage";
+import PatientDashboard from "../Pages/PatientDashboard";
+import PatientRecords from "../Pages/PatientRecords";
+import PaymentHistory from "../Pages/PaymentHistory";
+import PatientAdmissions from "../Pages/PatientAdmissions";
+import Privacy from "../Pages/Privacy";
+import Profile from "../Pages/Profile";
+import ReceptionistDashboard from "../Pages/ReceptionistDashboard";
+import StaffDashboard from "../Pages/StaffDashboard";
+import Terms from "../Pages/Terms";
 import { useApp } from "../contexts/AppContext";
 import { getRoleDashboard, isAdminRole } from "../services/roleRouting";
-import PortalPageShell from "../components/PortalPageShell";
-import AdminDepartments from "../pages/AdminDepartments";
-import AdminDoctors from "../pages/AdminDoctors";
+import PortalPageShell from "../Components/PortalPageShell";
+import AdminDepartments from "../Pages/AdminDepartments";
+import AdminDoctors from "../Pages/AdminDoctors";
+import RoomManagement from "../Pages/RoomManagement";
 
-const DoctorDashboard = lazy(() => import("../pages/DoctorDashboard"));
+const DoctorDashboard = lazy(() => import("../Pages/DoctorDashboard"));
 
 const pageTitles = {
   about: "About MediBook",
@@ -79,13 +82,16 @@ function PageBreadcrumbs({ pathname }) {
   );
 }
 
-export default function AppRoutes({ isDoctorDashboard }) {
+export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
   const { user } = useApp();
   const isReceptionist = user?.role === "receptionist";
   const isAdmin = isAdminRole(user?.role);
   const location = useLocation();
   const portalRoutes = new Set([
     "/admin", "/dashboard", "/patient", "/reception", "/beds",
+    "/admin/rooms", "/admin/admissions", "/reception/admissions",
+    "/patient/hospitals", "/patient/beds", "/patient/rooms", "/patient/facilities",
+    "/patient/quick-book", "/patient/bookings", "/patient/history",
     "/my-appointment", "/calendar", "/profile", "/medical-records",
     "/prescriptions", "/payments", "/notifications", "/assistant",
   ]);
@@ -147,6 +153,7 @@ export default function AppRoutes({ isDoctorDashboard }) {
       <Route path="/reception/receipts" element={receptionistOnly(moduleShell("Receptionist", "Receipts", "Review payment receipts and collection records.", <ReceptionistDashboard />, "reception-cash"))} />
       <Route path="/reception/emergency" element={receptionistOnly(moduleShell("Receptionist", "Emergency Registration", "Register and coordinate urgent care arrivals.", <Emergency />))} />
       <Route path="/reception/notifications" element={receptionistOnly(moduleShell("Receptionist", "Notifications", "Review reception alerts and queue updates.", <ReceptionistDashboard />))} />
+      <Route path="/reception/admissions" element={receptionistOnly(moduleShell("Receptionist", "Admission Requests", "Verify admission requests, allocate beds, and record discharges.", <AdmissionManagement />))} />
 
       <Route path="/admin/dashboard" element={adminOnly(moduleShell("Admin", "Dashboard", "Hospital operations, care teams, appointments, and payments.", <StaffDashboard />, "admin-overview"))} />
       <Route path="/admin/doctors" element={adminOnly(moduleShell("Admin", "Doctor Directory", "Create, edit, search, and manage clinicians assigned to this hospital.", <AdminDoctors />))} />
@@ -157,7 +164,8 @@ export default function AppRoutes({ isDoctorDashboard }) {
       <Route path="/admin/schedules" element={adminOnly(moduleShell("Admin", "Doctor Schedules", "Review clinician availability and appointment slots.", <StaffDashboard />, "admin-locations"))} />
       <Route path="/admin/queue" element={adminOnly(moduleShell("Admin", "Live Queue", "Monitor real-time clinic token flow and waiting patients.", <StaffDashboard />, "admin-queues"))} />
       <Route path="/admin/beds" element={adminOnly(moduleShell("Admin", "Bed Management", "Manage individual beds and occupancy status.", <BedManagement />))} />
-      <Route path="/admin/rooms" element={adminOnly(moduleShell("Admin", "Room Management", "Review bed rooms and hospital bed capacity.", <BedManagement />))} />
+      <Route path="/admin/rooms" element={adminOnly(moduleShell("Admin", "Room Management", "Configure room types, rates, facilities, and images.", <RoomManagement />))} />
+      <Route path="/admin/admissions" element={adminOnly(moduleShell("Admin", "Admission Requests", "Review requests, allocate available beds, and manage patient admissions.", <AdmissionManagement />))} />
       <Route path="/admin/pharmacy" element={adminOnly(moduleShell("Admin", "Pharmacy", "Review prescription and medication service activity.", <StaffDashboard />, "admin-appointments"))} />
       <Route path="/admin/laboratory" element={adminOnly(moduleShell("Admin", "Laboratory", "Review laboratory reports and clinical document activity.", <StaffDashboard />, "admin-medical-records"))} />
       <Route path="/admin/ambulance" element={adminOnly(moduleShell("Admin", "Ambulance", "Monitor ambulance and emergency transport requests.", <StaffDashboard />, "admin-emergencies"))} />
@@ -183,7 +191,13 @@ export default function AppRoutes({ isDoctorDashboard }) {
       <Route path="/doctor/emergency" element={doctorOnly(moduleShell("Doctor", "Emergency Cases", "Review and coordinate urgent patient requests.", <Emergency />))} />
       <Route path="/doctor/notifications" element={doctorOnly(moduleShell("Doctor", "Notifications", "Review clinician alerts and appointment updates.", <NotificationsPage />))} />
 
-      <Route path="/patient/hospitals" element={patientOnly(moduleShell("Patient", "Find Hospitals", "Browse verified care locations.", <Hospitals />))} />
+      <Route path="/patient/hospitals" element={patientOnly(moduleShell("Patient", "Find Hospitals", "Browse verified hospitals and live bed availability.", <PatientAdmissions mode="search" />))} />
+      <Route path="/patient/beds" element={patientOnly(moduleShell("Patient", "Bed Availability", "Review current hospital bed capacity by category.", <PatientAdmissions mode="beds" />))} />
+      <Route path="/patient/rooms" element={patientOnly(moduleShell("Patient", "Room Availability", "Compare room categories, capacity, and estimated rates.", <PatientAdmissions mode="rooms" />))} />
+      <Route path="/patient/facilities" element={patientOnly(moduleShell("Patient", "Hospital Facilities", "Compare hospital facilities and services.", <PatientAdmissions mode="facilities" />))} />
+      <Route path="/patient/quick-book" element={patientOnly(moduleShell("Patient", "Quick Booking", "Find a nearby hospital and send a simple admission request.", <PatientAdmissions mode="quick" />))} />
+      <Route path="/patient/bookings" element={patientOnly(moduleShell("Patient", "My Bookings", "Track and manage your active admission requests.", <PatientAdmissions mode="bookings" />))} />
+      <Route path="/patient/history" element={patientOnly(moduleShell("Patient", "Admission History", "Review completed and closed admission requests.", <PatientAdmissions mode="history" />))} />
       <Route path="/patient/doctors" element={patientOnly(moduleShell("Patient", "Find Doctors", "Find an available clinician and book care.", <Doctors />))} />
       <Route path="/patient/departments" element={patientOnly(moduleShell("Patient", "Departments", "Explore hospital departments and specialties.", <Hospitals />))} />
       <Route path="/patient/reports" element={patientOnly(moduleShell("Patient", "Medical Reports", "View and manage medical-report files.", <PatientRecords />))} />

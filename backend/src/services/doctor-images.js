@@ -37,6 +37,7 @@ function createImageReceiver(imageLabel) {
 export const receiveDoctorImage = createImageReceiver("profile");
 export const receiveHospitalImage = createImageReceiver("hospital");
 export const receiveDepartmentImage = createImageReceiver("department");
+export const receiveRoomImage = createImageReceiver("room");
 
 function isSupportedImage(file) {
   const { buffer, mimetype } = file;
@@ -143,6 +144,16 @@ export async function uploadDepartmentImage(file, departmentId) {
     imageLabel: "department",
     ownerLabel: "Department",
     mapUploadError: cloudinaryDepartmentUploadError,
+  });
+}
+
+export async function uploadRoomImage(file, roomId) {
+  return uploadImage(file, roomId, {
+    folder: "medibook/room-images",
+    publicIdPrefix: "room",
+    imageLabel: "room",
+    ownerLabel: "Room",
+    mapUploadError: (error) => cloudinaryImageUploadError(error, "room"),
   });
 }
 

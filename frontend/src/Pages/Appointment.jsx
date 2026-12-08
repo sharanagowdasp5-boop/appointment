@@ -4,9 +4,9 @@ import { useApp } from "../contexts/AppContext";
 import { api, hospitalDate } from "../api/client";
 import { formatDoctorExperience } from "../services/formatDoctorExperience";
 import { approximateTravelMinutes, directionsUrl, distanceInKilometers, getBrowserLocation, reverseGeocodeOpenStreetMap, searchOpenStreetMap } from "../services/geo";
-import DoctorImage from "../components/DoctorImage";
+import DoctorImage from "../Components/DoctorImage";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
-const LocationMap = lazy(() => import("../components/LocationMap.jsx"));
+const LocationMap = lazy(() => import("../Components/LocationMap.jsx"));
 
 function getDays(timeZone) {
   return Array.from({ length: 7 }, (_, index) => hospitalDate(index, timeZone));

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useApp } from "../contexts/AppContext";
-import DepartmentManagement from "../components/DepartmentManagement";
+import DepartmentManagement from "../Components/DepartmentManagement";
 
 export default function AdminDepartments() {
   const { user } = useApp();

@@ -37,12 +37,13 @@ function referenceId(value) {
   return String(value?._id || value || "");
 }
 
-function BedModal({ bed, hospitals, departments, saving, error, onClose, onSave }) {
+function BedModal({ bed, hospitals, departments, rooms, saving, error, onClose, onSave }) {
   const isEditing = Boolean(bed);
   const initialHospital = referenceId(bed?.hospital) || hospitals[0]?._id || "";
   const [values, setValues] = useState({
     hospital: initialHospital,
     department: referenceId(bed?.department),
+    room: referenceId(bed?.room),
     bedNumber: bed?.bedNumber || "",
     ward: bed?.ward || "",
     floor: bed?.floor || "",
@@ -51,6 +52,7 @@ function BedModal({ bed, hospitals, departments, saving, error, onClose, onSave 
   });
   const closeButton = useRef(null);
   const departmentsForHospital = departments.filter((item) => referenceId(item.hospital) === values.hospital);
+  const roomsForHospital = rooms.filter((item) => referenceId(item.hospital) === values.hospital);
   const statusOptions = ["available", "reserved", "cleaning", "maintenance", "blocked"];
 
   useEffect(() => {
@@ -64,12 +66,23 @@ function BedModal({ bed, hospitals, departments, saving, error, onClose, onSave 
 
   const submit = (event) => {
     event.preventDefault();
+    const selectedRoom = roomsForHospital.find((room) => referenceId(room) === values.room);
+    const mappedBedType = {
+      general_ward: "general",
+      semi_private: "semi_private",
+      private_room: "private",
+      deluxe_room: "private",
+      icu_room: "icu",
+      maternity_room: "maternity",
+      pediatric_room: "pediatric",
+    }[selectedRoom?.roomType];
     const payload = {
       bedNumber: values.bedNumber.trim(),
       ward: values.ward.trim(),
       floor: values.floor.trim(),
-      bedType: values.bedType,
+      bedType: mappedBedType || values.bedType,
       ...(values.department ? { department: values.department } : {}),
+      ...(isEditing ? { room: values.room || null } : values.room ? { room: values.room } : {}),
       ...(bed?.status !== "occupied" ? { status: values.status } : {}),
       ...(!isEditing ? { hospital: values.hospital } : {}),
     };
@@ -86,7 +99,7 @@ function BedModal({ bed, hospitals, departments, saving, error, onClose, onSave 
         {error && <p className="bed-inline-error" role="alert">{error}</p>}
         <form className="bed-form" onSubmit={submit}>
           <label>Hospital
-            <select required disabled={isEditing || saving} value={values.hospital} onChange={(event) => setValues((current) => ({ ...current, hospital: event.target.value, department: "" }))}>
+            <select required disabled={isEditing || saving} value={values.hospital} onChange={(event) => setValues((current) => ({ ...current, hospital: event.target.value, department: "", room: "" }))}>
               <option value="">Select hospital</option>
               {isEditing && !hospitals.some((item) => item._id === values.hospital) && <option value={values.hospital}>{bed.hospital?.name || "Inactive hospital"} · unavailable for new beds</option>}
               {hospitals.map((item) => <option value={item._id} key={item._id}>{item.name}</option>)}
@@ -96,6 +109,25 @@ function BedModal({ bed, hospitals, departments, saving, error, onClose, onSave 
             <select disabled={saving} value={values.department} onChange={(event) => setValues((current) => ({ ...current, department: event.target.value }))}>
               <option value="">Not assigned</option>
               {departmentsForHospital.map((item) => <option value={item._id} key={item._id}>{item.name}</option>)}
+            </select>
+          </label>
+          <label>Room
+            <select disabled={saving} value={values.room} onChange={(event) => {
+              const roomId = event.target.value;
+              const room = roomsForHospital.find((item) => referenceId(item) === roomId);
+              const bedType = {
+                general_ward: "general",
+                semi_private: "semi_private",
+                private_room: "private",
+                deluxe_room: "private",
+                icu_room: "icu",
+                maternity_room: "maternity",
+                pediatric_room: "pediatric",
+              }[room?.roomType];
+              setValues((current) => ({ ...current, room: roomId, ...(bedType ? { bedType } : {}) }));
+            }}>
+              <option value="">Not assigned to a room</option>
+              {roomsForHospital.map((item) => <option value={referenceId(item)} key={referenceId(item)}>{item.roomNumber} · {item.roomType.replaceAll("_", " ")} · Floor {item.floor}</option>)}
             </select>
           </label>
           <div className="bed-form-grid">
@@ -149,7 +181,7 @@ function ActionModal({ action, busy, onClose, onConfirm }) {
 export default function BedManagement() {
   const { user } = useApp();
   const canManageBeds = isAdminRole(user?.role);
-  const [options, setOptions] = useState({ hospitals: [], departments: [], wards: [], floors: [], bedTypes: [], statuses: [] });
+  const [options, setOptions] = useState({ hospitals: [], departments: [], rooms: [], wards: [], floors: [], bedTypes: [], statuses: [] });
   const [filters, setFilters] = useState(emptyFilters);
   const [page, setPage] = useState(1);
   const [snapshot, setSnapshot] = useState(null);
@@ -357,14 +389,15 @@ export default function BedManagement() {
                 <tr key={bed._id}>
                   <td><strong>{bed.bedNumber}</strong></td>
                   <td><span>{bed.hospital?.name || "Hospital"}</span><small>{bed.department?.name || "Department not assigned"}</small></td>
-                  <td><span>{bed.ward}</span><small>Floor {bed.floor}</small></td>
+                  <td><span>{bed.ward}</span><small>Floor {bed.floor}</small>{bed.room && <small>Room {bed.room.roomNumber}</small>}</td>
                   <td>{typeLabels[bed.bedType] || bed.bedType}</td>
                   <td><span className={`bed-status-badge bed-status-${bed.status}`}><i />{statusLabels[bed.status] || bed.status}</span></td>
                   <td>{bed.statusUpdatedAt ? new Date(bed.statusUpdatedAt).toLocaleString() : "—"}</td>
                   <td><div className="bed-row-actions">
                     {canManageBeds && <button type="button" className="bed-table-action" onClick={() => { setModalError(""); setModal({ mode: "edit", bed }); }}>Edit</button>}
-                    {["available", "reserved"].includes(bed.status) && <button type="button" className="bed-table-action bed-action-assign" disabled={Boolean(busyBedId)} onClick={() => setPendingAction({ type: "assign", bed })}>Assign</button>}
-                    {bed.status === "occupied" && <button type="button" className="bed-table-action bed-action-discharge" disabled={Boolean(busyBedId)} onClick={() => setPendingAction({ type: "discharge", bed })}>Discharge</button>}
+                    {!bed.admissionBooking && ["available", "reserved"].includes(bed.status) && <button type="button" className="bed-table-action bed-action-assign" disabled={Boolean(busyBedId)} onClick={() => setPendingAction({ type: "assign", bed })}>Assign</button>}
+                    {!bed.admissionBooking && bed.status === "occupied" && <button type="button" className="bed-table-action bed-action-discharge" disabled={Boolean(busyBedId)} onClick={() => setPendingAction({ type: "discharge", bed })}>Discharge</button>}
+                    {bed.admissionBooking && <span className="bed-table-action">Admission workflow</span>}
                   </div></td>
                 </tr>
               ))}
@@ -391,6 +424,7 @@ export default function BedManagement() {
         bed={modal.mode === "edit" ? modal.bed : null}
         hospitals={options.hospitals}
         departments={options.departments}
+        rooms={options.rooms}
         saving={saving}
         error={modalError}
         onClose={() => { if (!saving) setModal(null); }}

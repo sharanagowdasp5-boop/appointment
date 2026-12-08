@@ -24,6 +24,7 @@ import emergencyRouter from "./routes/emergency.js";
 import familyRouter from "./routes/family.js";
 import patientsRouter from "./routes/patients.js";
 import bedsRouter from "./routes/beds.js";
+import admissionsRouter from "./routes/admissions.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error("Set a JWT_SECRET of at least 32 characters before starting the API.");
@@ -127,6 +128,7 @@ app.use("/api/emergency", emergencyRouter);
 app.use("/api/family", familyRouter);
 app.use("/api/patients", patientsRouter);
 app.use("/api/beds", bedsRouter);
+app.use("/api/admissions", admissionsRouter);
 app.use(notFound);
 app.use(errorHandler);
 
@@ -136,6 +138,10 @@ const startServer = async () => {
   try {
     await connectDB();
     await Promise.all(Object.values(mongoose.models).map((registeredModel) => registeredModel.createIndexes()));
+    httpServer.on("error", (error) => {
+      console.error("API server listen error:", error.code || error.message);
+      process.exitCode = 1;
+    });
     const server = httpServer.listen(port, () => console.log(`MediBook API listening on http://localhost:${port}`));
 
     for (const signal of ["SIGINT", "SIGTERM"]) {

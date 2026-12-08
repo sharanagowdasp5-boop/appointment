@@ -4,8 +4,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { formatDoctorExperience } from "../services/formatDoctorExperience";
 import { commonSpecialties } from "../services/specialties";
-import DoctorImage from "../components/DoctorImage";
-import DoctorCardSkeleton from "../components/DoctorCardSkeleton";
+import DoctorImage from "../Components/DoctorImage";
+import DoctorCardSkeleton from "../Components/DoctorCardSkeleton";
 import heroCareTeam from "../assets/header_img.png";
 
 const specialtyIcons = ["✚", "♡", "✳", "☼", "⌘", "✿"];

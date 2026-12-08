@@ -3,7 +3,7 @@ import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
-import { AuditLog, Department, Hospital, User } from "../src/models/index.js";
+import { Appointment, AuditLog, Department, Doctor, Hospital, User } from "../src/models/index.js";
 import { errorHandler } from "../src/middleware/index.js";
 import { adminRouter } from "../src/routes/management.js";
 
@@ -16,6 +16,7 @@ function queryResult(value) {
     select() { return this; },
     sort() { return this; },
     populate() { return this; },
+    lean() { return Promise.resolve(value); },
     then(resolve, reject) { return Promise.resolve(value).then(resolve, reject); },
   };
 }
@@ -91,6 +92,8 @@ test("admins can list active and offline hospital departments", async (context) 
     { _id: "507f1f77bcf86cd799439045", name: "Oncology", isActive: false, hospital: { name: "Central Hospital" } },
   ];
   context.mock.method(Department, "find", () => queryResult(departments));
+  context.mock.method(Doctor, "find", () => queryResult([]));
+  context.mock.method(Appointment, "aggregate", async () => []);
 
   const api = await startApi(context, "admin");
   const response = await fetch(`${api.url}/api/admin/departments`, {
@@ -98,7 +101,18 @@ test("admins can list active and offline hospital departments", async (context) 
   });
 
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).departments, departments);
+  assert.deepEqual(
+    (await response.json()).departments.map(({ _id, name, isActive, departmentName, doctorCount, appointmentCount }) =>
+      ({ _id, name, isActive, departmentName, doctorCount, appointmentCount })),
+    departments.map((department) => ({
+      _id: department._id,
+      name: department.name,
+      isActive: department.isActive,
+      departmentName: department.name,
+      doctorCount: 0,
+      appointmentCount: 0,
+    })),
+  );
 });
 
 test("a newly created department is available in the admin department list", async (context) => {
@@ -109,8 +123,14 @@ test("a newly created department is available in the admin department list", asy
     isActive: true,
   };
   context.mock.method(Hospital, "exists", async (filter) => filter._id === hospitalId && filter.isActive === true);
+  context.mock.method(Department, "exists", async () => null);
   context.mock.method(Department, "create", async (input) => ({ ...input, ...department }));
   context.mock.method(Department, "find", () => queryResult([department]));
+  context.mock.method(Department, "findById", () => queryResult(department));
+  context.mock.method(Doctor, "find", () => queryResult([]));
+  context.mock.method(Doctor, "updateMany", async () => ({ modifiedCount: 0 }));
+  context.mock.method(Appointment, "aggregate", async () => []);
+  context.mock.method(AuditLog, "create", async (entry) => entry);
 
   const api = await startApi(context, "admin");
   const createdResponse = await fetch(`${api.url}/api/admin/departments`, {

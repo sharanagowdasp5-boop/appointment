@@ -5,8 +5,8 @@ import { QRCodeSVG } from "qrcode.react";
 import { useApp } from "../contexts/AppContext";
 import { api, formatDate, hospitalDate } from "../api/client";
 import { appointmentQrValue } from "../services/appointmentQr";
-import PatientCareHub from "../components/PatientCareHub";
-import DoctorImage from "../components/DoctorImage";
+import PatientCareHub from "../Components/PatientCareHub";
+import DoctorImage from "../Components/DoctorImage";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
 
 const activeStatuses = ["pending", "confirmed", "checked-in", "in-consultation"];

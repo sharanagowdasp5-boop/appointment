@@ -42,6 +42,7 @@ const adminSidebarLinks = [
   { to: "/admin/queue", label: "Live Queue", icon: "calendar" },
   { to: "/admin/beds", label: "Bed Management", icon: "beds" },
   { to: "/admin/rooms", label: "Room Management", icon: "hospital" },
+  { to: "/admin/admissions", label: "Admission Requests", icon: "patients" },
   { to: "/admin/emergency", label: "Emergency Management", icon: "emergency", emergency: true },
   { to: "/admin/ambulance", label: "Ambulance", icon: "nearby", emergency: true },
   { to: "/admin/pharmacy", label: "Pharmacy", icon: "records" },
@@ -60,6 +61,7 @@ const receptionistSidebarLinks = [
   { to: "/reception/patients", label: "Patient Directory", mobileLabel: "Patients", icon: "patients" },
   { to: "/reception/book", label: "Book Appointment", mobileLabel: "Book", icon: "appointments" },
   { to: "/reception/appointments", label: "Manage Appointments", mobileLabel: "Appointments", icon: "appointments" },
+  { to: "/reception/admissions", label: "Admission Requests", mobileLabel: "Admissions", icon: "beds" },
   { to: "/reception/check-in", label: "Patient Check-in", mobileLabel: "Check-in", icon: "calendar" },
   { to: "/reception/queue", label: "Live Queue", mobileLabel: "Queue", icon: "calendar" },
   { to: "/reception/tokens", label: "Token Management", mobileLabel: "Tokens", icon: "records" },
@@ -89,7 +91,13 @@ const doctorSidebarLinks = [
 const patientSidebarLinks = [
   { to: "/patient", label: "Dashboard", icon: "dashboard", end: true },
   { to: "/patient/hospitals", label: "Find Hospitals", icon: "hospital", mobileLabel: "Hospitals" },
+  { to: "/patient/beds", label: "Bed Availability", icon: "beds", mobileLabel: "Beds" },
+  { to: "/patient/rooms", label: "Room Availability", icon: "hospital", mobileLabel: "Rooms" },
+  { to: "/patient/facilities", label: "Hospital Facilities", icon: "hospital" },
   { to: "/patient/doctors", label: "Find Doctors", icon: "doctors", mobileLabel: "Doctors" },
+  { to: "/patient/quick-book", label: "Quick Booking", icon: "appointments", mobileLabel: "Quick book" },
+  { to: "/patient/bookings", label: "My Bookings", icon: "calendar", mobileLabel: "Bookings" },
+  { to: "/patient/history", label: "Admission History", icon: "records" },
   { to: "/patient/departments", label: "Departments", icon: "hospital" },
   { to: "/doctors", label: "Book Appointment", icon: "appointments", mobileLabel: "Book" },
   { to: "/my-appointment", label: "My Appointments", icon: "appointments", mobileLabel: "Appointments" },
@@ -109,9 +117,9 @@ const doctorNavigationGroups = [
 
 const patientNavigationGroups = [
   { label: "Overview", links: [patientSidebarLinks[0]] },
-  { label: "Appointments", links: [patientSidebarLinks[1], patientSidebarLinks[2], patientSidebarLinks[3]] },
-  { label: "Your health", links: [patientSidebarLinks[4], patientSidebarLinks[5], patientSidebarLinks[6]] },
-  { label: "Support", links: patientSidebarLinks.slice(7) },
+  { label: "Hospitals & admissions", links: patientSidebarLinks.slice(1, 10) },
+  { label: "Appointments", links: [patientSidebarLinks[10], patientSidebarLinks[11], patientSidebarLinks[12]] },
+  { label: "Your health", links: patientSidebarLinks.slice(13) },
 ];
 
 function NavigationIcon({ name, className = "" }) {

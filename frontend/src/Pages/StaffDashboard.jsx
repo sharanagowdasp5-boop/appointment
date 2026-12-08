@@ -3,12 +3,13 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, downloadFile, formatDate, hospitalDate } from "../api/client";
 import { useApp } from "../contexts/AppContext";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
-import DepartmentManagement from "../components/DepartmentManagement.jsx";
+import DepartmentManagement from "../Components/DepartmentManagement.jsx";
 
-const AdminEmergencyPanel = lazy(() => import("../components/AdminEmergencyPanel.jsx"));
+const AdminEmergencyPanel = lazy(() => import("../Components/AdminEmergencyPanel.jsx"));
 
 const initialHospital = {
   name: "", phone: "", line1: "", city: "", region: "", postalCode: "",
+  hospitalType: "general", facilities: "", services: "",
   hasEmergencyDepartment: false,
 };
 const validateHospitalImage = (file) => {
@@ -586,6 +587,9 @@ export default function StaffDashboard() {
     try {
       const { hospital: createdHospital } = await api("/admin/hospitals", { method: "POST", body: JSON.stringify({
         name: hospitalForm.name,
+        hospitalType: hospitalForm.hospitalType,
+        facilities: hospitalForm.facilities.split(",").map((item) => item.trim()).filter(Boolean),
+        services: hospitalForm.services.split(",").map((item) => item.trim()).filter(Boolean),
         phone: hospitalForm.phone,
         hasEmergencyDepartment: hospitalForm.hasEmergencyDepartment,
         address: {
@@ -1107,6 +1111,11 @@ export default function StaffDashboard() {
               <form className="manage-form" onSubmit={createHospital}>
                 <strong>Add a hospital</strong>
                 <input placeholder="Hospital name" value={hospitalForm.name} onChange={(event) => setHospitalForm({ ...hospitalForm, name: event.target.value })} required />
+                <label>Hospital type
+                  <select value={hospitalForm.hospitalType} onChange={(event) => setHospitalForm({ ...hospitalForm, hospitalType: event.target.value })}>
+                    <option value="general">General</option><option value="multispecialty">Multispecialty</option><option value="specialty">Specialty</option><option value="clinic">Clinic</option><option value="maternity">Maternity</option><option value="pediatric">Pediatric</option>
+                  </select>
+                </label>
                 <div className="manage-form-row">
                   <input placeholder="Address line 1" autoComplete="address-line1" maxLength="120" value={hospitalForm.line1} onChange={(event) => setHospitalForm({ ...hospitalForm, line1: event.target.value })} />
                 </div>
@@ -1120,6 +1129,12 @@ export default function StaffDashboard() {
                 <div className="manage-form-row">
                   <input type="tel" placeholder="Phone" autoComplete="tel" maxLength="30" value={hospitalForm.phone} onChange={(event) => setHospitalForm({ ...hospitalForm, phone: event.target.value })} />
                 </div>
+                <label>Facilities (comma-separated)
+                  <input maxLength="500" placeholder="Pharmacy, laboratory, parking" value={hospitalForm.facilities} onChange={(event) => setHospitalForm({ ...hospitalForm, facilities: event.target.value })} />
+                </label>
+                <label>Services (comma-separated)
+                  <input maxLength="500" placeholder="Emergency, imaging, maternity" value={hospitalForm.services} onChange={(event) => setHospitalForm({ ...hospitalForm, services: event.target.value })} />
+                </label>
                 <label>Hospital image (optional)
                   <input type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(uploadingHospitalImage)} onChange={(event) => setHospitalImageFile(event.currentTarget.files?.[0] || null)} />
                   <small>{hospitalImageFile ? hospitalImageFile.name : "JPEG, PNG, or WebP · maximum 5 MB"}</small>

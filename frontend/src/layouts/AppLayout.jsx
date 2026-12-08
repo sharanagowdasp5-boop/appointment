@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import Chatbot from "../components/Chatbot";
-import Footer from "../components/Footer";
-import LogoMark from "../components/LogoMark";
-import Navbar from "../components/Navbar";
-import NotificationBell from "../components/NotificationBell";
+import Chatbot from "../Components/Chatbot";
+import Footer from "../Components/Footer";
+import LogoMark from "../Components/LogoMark";
+import Navbar from "../Components/Navbar";
+import NotificationBell from "../Components/NotificationBell";
 import { useApp } from "../contexts/AppContext";
 import { isAdminRole } from "../services/roleRouting";
 import AppRoutes from "../routes/AppRoutes";
