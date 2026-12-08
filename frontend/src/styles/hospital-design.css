@@ -333,6 +333,196 @@ th {
   background: #e0f2fe;
 }
 
+/* Clear, consistent portal alignment and readable role content. */
+.staff-page,
+.admin-module-page,
+.doctor-dashboard-page,
+.receptionist-dashboard,
+.patient-dashboard,
+.portal-page {
+  text-align: left;
+}
+
+.staff-page h1,
+.admin-module-page h1,
+.doctor-dashboard-page h1,
+.receptionist-dashboard h1,
+.patient-dashboard h1,
+.portal-page-heading-row h1 {
+  max-width: 100%;
+  margin-top: 0;
+  text-align: left;
+}
+
+.staff-section-heading,
+.portal-page-heading-row,
+.department-card-heading,
+.admin-overview-card-heading,
+.receptionist-check-in-card,
+.receptionist-queue-card,
+.payment-management-card .staff-section-heading,
+.profile-security-card,
+.appointment-page-intro,
+.appointments-heading {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.staff-section-heading > div,
+.portal-page-heading-row > div,
+.department-card-heading > div,
+.admin-overview-card-heading > div,
+.receptionist-check-in-card > div,
+.receptionist-queue-card > div,
+.profile-security-card > div {
+  min-width: 0;
+  text-align: left;
+}
+
+.metric-card,
+.staff-card,
+.department-card,
+.admin-overview-card,
+.receptionist-workspace > .staff-card,
+.doctor-card,
+.appointment-card,
+.profile-security-card {
+  text-align: left;
+}
+
+.metric-card small,
+.metric-card strong,
+.staff-row small,
+.staff-row strong,
+.department-card-content p,
+.department-card-heading small,
+.receptionist-dashboard p,
+.doctor-dashboard-page p,
+.patient-dashboard p,
+.portal-page-heading-row p,
+.staff-section-heading p {
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+
+.metric-card strong,
+.staff-row strong,
+.department-card h4,
+.admin-overview-card h2,
+.staff-card h2,
+.staff-card h3,
+.receptionist-dashboard h2,
+.doctor-dashboard-page h2,
+.patient-dashboard h2 {
+  line-height: 1.35;
+}
+
+.staff-metrics,
+.staff-metrics.clinician-metrics,
+.receptionist-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.staff-row,
+.analytics-row,
+.nearby-hospital-row,
+.emergency-contact-row,
+.recommendation-row,
+.payment-management-row,
+.calendar-appointment {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.staff-row > span,
+.analytics-row > span,
+.nearby-hospital-copy,
+.emergency-contact-copy,
+.recommendation-row > span,
+.payment-management-row > span,
+.calendar-appointment > span {
+  min-width: 0;
+  text-align: left;
+}
+
+.manage-form,
+.department-editor,
+.profile-form,
+.reception-lookup-form,
+.reception-search-form,
+.availability-form {
+  width: 100%;
+  max-width: 100%;
+  align-items: start;
+  text-align: left;
+}
+
+.manage-form-row,
+.department-directory-tools,
+.profile-form-grid {
+  width: 100%;
+  align-items: start;
+}
+
+.manage-form label,
+.department-directory-tools label,
+.profile-form label,
+.reception-lookup-form label,
+.reception-search-form label {
+  min-width: 0;
+  text-align: left;
+}
+
+.department-card-list,
+.department-doctor-options,
+.doctor-manage-list,
+.payment-management-list,
+.live-queue-admin-list,
+.bed-hospital-list,
+.management-grid,
+.admin-overview-primary-grid,
+.admin-overview-secondary-grid,
+.receptionist-workspace,
+.care-hub-grid {
+  min-width: 0;
+  align-items: start;
+}
+
+.status-pill,
+.department-status,
+.admin-hospital-status,
+.appointment-count,
+.queue-live-active,
+.queue-live-paused {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+@media (min-width: 761px) {
+  .sidebar-navigation,
+  .doctor-sidebar-navigation,
+  .patient-sidebar-navigation,
+  .admin-sidebar-navigation {
+    scrollbar-gutter: stable;
+  }
+
+  .staff-page,
+  .admin-module-page,
+  .doctor-dashboard-page,
+  .receptionist-dashboard,
+  .patient-dashboard,
+  .portal-page {
+    width: 100%;
+  }
+}
+
 @media (max-width: 1100px) {
   .manage-form-row,
   .department-directory-tools,
@@ -491,4 +681,61 @@ th {
   }
 
   table { display: block; overflow-x: auto; }
+
+  .staff-metrics,
+  .staff-metrics.clinician-metrics,
+  .receptionist-metrics,
+  .care-hub-grid,
+  .admin-overview-primary-grid,
+  .admin-overview-secondary-grid,
+  .management-grid,
+  .receptionist-workspace,
+  .calendar-appointment {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-section-heading,
+  .department-card-heading,
+  .admin-overview-card-heading,
+  .payment-management-card .staff-section-heading,
+  .profile-security-card,
+  .appointments-heading,
+  .appointment-page-intro,
+  .calendar-header,
+  .calendar-agenda-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .staff-row,
+  .payment-management-row,
+  .analytics-row,
+  .nearby-hospital-row,
+  .emergency-contact-row,
+  .recommendation-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .department-card-actions,
+  .payment-management-actions,
+  .appointment-actions,
+  .emergency-panel-actions,
+  .emergency-sos-actions,
+  .booking-location-actions,
+  .appointment-heading-actions,
+  .portal-page-actions {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .department-card-actions > *,
+  .payment-management-actions > *,
+  .appointment-actions > *,
+  .emergency-panel-actions > *,
+  .emergency-sos-actions > *,
+  .appointment-heading-actions > *,
+  .portal-page-actions > * {
+    width: 100%;
+  }
 }
