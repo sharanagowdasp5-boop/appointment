@@ -6,22 +6,32 @@ import LogoMark from "../Components/LogoMark";
 import Navbar from "../Components/Navbar";
 import NotificationBell from "../Components/NotificationBell";
 import { useApp } from "../contexts/AppContext";
-import { isAdminRole } from "../services/roleRouting";
+import { isAdminRole, isPlatformAdminRole } from "../services/roleRouting";
 import AppRoutes from "../routes/AppRoutes";
 
 export default function AppLayout() {
   const { user, signOut } = useApp();
   const isReceptionist = user?.role === "receptionist";
   const isAdmin = isAdminRole(user?.role);
+  const isPlatformAdmin = isPlatformAdminRole(user?.role);
   const navigate = useNavigate();
   const location = useLocation();
   const [adminSidebarOpen, setAdminSidebarOpen] = useState(false);
   const adminSidebarToggleRef = useRef(null);
+  const [responsiveSidebarOpen, setResponsiveSidebarOpen] = useState(false);
+  const responsiveSidebarToggleRef = useRef(null);
 
   const closeAdminSidebar = () => {
     setAdminSidebarOpen(false);
-    if (window.matchMedia("(max-width: 760px)").matches) {
+    if (window.matchMedia("(max-width: 1024px)").matches) {
       requestAnimationFrame(() => adminSidebarToggleRef.current?.focus());
+    }
+  };
+
+  const closeResponsiveSidebar = () => {
+    setResponsiveSidebarOpen(false);
+    if (window.matchMedia("(max-width: 1024px)").matches) {
+      requestAnimationFrame(() => responsiveSidebarToggleRef.current?.focus());
     }
   };
 
@@ -36,6 +46,7 @@ export default function AppLayout() {
 
   useEffect(() => {
     setAdminSidebarOpen(false);
+    setResponsiveSidebarOpen(false);
     if (!location.hash) window.scrollTo({ top: 0, behavior: "auto" });
   }, [location.pathname, location.hash]);
 
@@ -51,18 +62,31 @@ export default function AppLayout() {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [adminSidebarOpen]);
 
+  useEffect(() => {
+    if (!responsiveSidebarOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") closeResponsiveSidebar();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [responsiveSidebarOpen]);
+
   const isAuthPage = location.pathname === "/login";
   const isDoctorDashboard = user?.role === "doctor" && location.pathname === "/dashboard";
-  const compactFooter = isAuthPage || (Boolean(user) && ["/admin", "/beds", "/reception", "/dashboard", "/patient", "/my-appointment", "/calendar", "/profile", "/medical-records", "/prescriptions", "/payments", "/notifications", "/assistant"].includes(location.pathname));
+  const compactFooter = isAuthPage || (Boolean(user) && ["/admin", "/admin/dashboard", "/hospital-admin/dashboard", "/admin/hospitals", "/beds", "/reception", "/dashboard", "/patient", "/my-appointment", "/calendar", "/profile", "/medical-records", "/prescriptions", "/payments", "/notifications", "/assistant"].includes(location.pathname));
   const portalVariant = !user ? "brand" : isAdmin || isReceptionist ? "admin" : user.role === "doctor" ? "doctor" : "patient";
-  const portalLabel = !user ? "YOUR HEALTH, IN GOOD HANDS" : isReceptionist ? "RECEPTION DESK" : isAdmin ? "ADMIN PORTAL" : user.role === "doctor" ? "DOCTOR PORTAL" : "PATIENT PORTAL";
+  const portalLabel = !user ? "YOUR HEALTH, IN GOOD HANDS" : isReceptionist ? "RECEPTION DESK" : isAdmin ? (isPlatformAdmin ? "SUPER ADMIN" : "HOSPITAL ADMIN") : user.role === "doctor" ? "DOCTOR PORTAL" : "PATIENT PORTAL";
   const portalMessage = user ? `Welcome back, ${user.name || "there"}.` : "Care that fits your life.";
 
   return (
     <div className={`app-shell${!user ? " public-app-shell" : ""}${user?.role === "patient" ? " patient-app-shell" : ""}${isReceptionist ? " receptionist-app-shell" : ""}${isAuthPage ? " auth-app-shell" : ""}${isDoctorDashboard ? " doctor-dashboard-app" : ""}`}>
       {!isAuthPage && <Navbar
         adminSidebarOpen={adminSidebarOpen}
+        adminSidebarToggleRef={adminSidebarToggleRef}
+        onToggleAdminSidebar={() => setAdminSidebarOpen((open) => !open)}
         onCloseAdminSidebar={closeAdminSidebar}
+        responsiveSidebarOpen={responsiveSidebarOpen}
+        onCloseResponsiveSidebar={closeResponsiveSidebar}
       />}
       <div className={`page-shell${isAuthPage ? " auth-shell" : ""}${isDoctorDashboard ? " doctor-dashboard-shell" : ""}`}>
         {user && !isAuthPage && !isDoctorDashboard && <header className={`topbar${isAdmin ? " admin-topbar" : ""}`}>
@@ -74,17 +98,17 @@ export default function AppLayout() {
             </div>
           </div>
           <div className="topbar-actions">
-            {isAdmin && <button
-              ref={adminSidebarToggleRef}
+            {!isAdmin && !isDoctorDashboard && <button
+              ref={responsiveSidebarToggleRef}
               type="button"
-              className="admin-mobile-sidebar-toggle"
-              aria-label={adminSidebarOpen ? "Close admin navigation" : "Open admin navigation"}
-              aria-controls="admin-sidebar"
-              aria-expanded={adminSidebarOpen}
-              onClick={() => setAdminSidebarOpen((open) => !open)}
+              className="responsive-sidebar-toggle"
+              aria-label={responsiveSidebarOpen ? "Close navigation" : "Open navigation"}
+              aria-controls="portal-sidebar"
+              aria-expanded={responsiveSidebarOpen}
+              onClick={() => setResponsiveSidebarOpen((open) => !open)}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                {adminSidebarOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 6h16M4 12h16M4 18h16" />}
+                {responsiveSidebarOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 6h16M4 12h16M4 18h16" />}
               </svg>
             </button>}
             <Link className="topbar-search button button-outline button-small" to="/doctors" aria-label="Search doctors">
@@ -94,7 +118,7 @@ export default function AppLayout() {
               </svg>
               <span>Search doctors</span>
             </Link>
-            <span className="secure-label"><span /> {isReceptionist ? "Secure reception portal" : isAdmin ? "Secure admin portal" : user?.role === "doctor" ? "Secure doctor portal" : "Secure patient portal"}</span>
+            <span className="secure-label"><span /> {isReceptionist ? "Secure reception portal" : isAdmin ? (isPlatformAdmin ? "Secure platform access" : "Secure hospital access") : user?.role === "doctor" ? "Secure doctor portal" : "Secure patient portal"}</span>
             {user ? (
               <>
                 <NotificationBell user={user} />
@@ -111,7 +135,7 @@ export default function AppLayout() {
           <AppRoutes isDoctorDashboard={isDoctorDashboard} />
         </main>
         <Footer compact={compactFooter} />
-        {!["/assistant", "/login", "/reception", "/beds", "/admin", "/dashboard", "/patient", "/my-appointment", "/calendar", "/profile", "/medical-records", "/prescriptions", "/payments", "/notifications"].includes(location.pathname) && <Chatbot />}
+        {!["/assistant", "/login", "/reception", "/beds", "/admin", "/admin/dashboard", "/hospital-admin/dashboard", "/admin/hospitals", "/dashboard", "/patient", "/my-appointment", "/calendar", "/profile", "/medical-records", "/prescriptions", "/payments", "/notifications"].includes(location.pathname) && <Chatbot />}
       </div>
     </div>
   );

@@ -2,11 +2,12 @@
 
 MediBook is a full-stack hospital appointment application with a responsive React/Vite/Tailwind frontend and a Node/Express/MongoDB API. Patients can search and sort clinicians, request and manage appointments, view scheduled visits in a calendar, export their visit list, keep family contact profiles, and review their care history. Approved doctors can manage appointment requests and dated availability, create encrypted clinical records and prescriptions for completed visits, and view verified payment totals and patient reviews. Administrators manage users, clinician verification, hospitals, departments, appointments, exports, and analytics.
 Administrators can use `/admin` (also available at `/dashboard`). The `staff_admin` role is supported alongside the existing administrator roles; only server-provisioned accounts can use administrative APIs.
+MediBook provides separate Super Admin, Hospital Admin, Receptionist, Doctor, and Patient workspaces. Super Admin uses the Hospital Staff Portal sign-in selector; Hospital Admins and receptionists are scoped to their assigned hospital, while clinical record contents remain available only to patients and authorized treating doctors. This repository uses MongoDB/Mongoose rather than Supabase, so these permissions are enforced by the API and database queries; there is no Supabase schema or RLS migration.
 The admin dashboard includes hospital bed inventories. Staff enter verified capacity and current occupancy per hospital; the dashboard computes availability and refreshes saved figures every 30 seconds. It is not connected to an external hospital information system, so figures must be updated by authorized staff.
 Patients can search hospitals and review live room/bed availability, facilities, and verified contact details before submitting an admission request. Requests remain pending without reserving inventory. Authorized hospital staff review requests; approval atomically reserves a matching available bed, admission confirmation marks it occupied, and discharge releases it. Public availability returns aggregate counts, never occupied room or bed identifiers. Admins manage rooms, prices, facilities, images, and room-to-bed inventory from the role dashboards.
 The doctor workspace uses database-backed appointment, review, and verified payment data. Doctors can review and search paginated appointments, manage a daily/weekly/monthly calendar, accept or decline requests, check in patients, start and complete consultations, record no-shows, cancel or reschedule with reasons, view authorized patient history, request follow-ups, and block availability dates. Slot changes are published through authenticated Socket.IO events with polling fallback. Availability is published for individual dates; recurring workweeks, video-call service, payout settlement, and AI-assisted clinical documentation are not connected. Prescriptions are stored as encrypted records and can be printed or saved as PDF through the browser.
 
-The application also includes Razorpay checkout, in-app notification management, encrypted medical-record storage, patient reviews, and a Gemini-powered hospital-information assistant. Patients can add self-reported history, upload and organize PDF/JPEG/PNG reports in authenticated Cloudinary storage, and grant or revoke access for treating doctors. Previews and downloads use five-minute signed URLs. Doctors can access their own records and patient-shared records only for an assigned active care relationship. Administrators can monitor storage and access metadata without viewing clinical contents; the configured retention policy is manual with no automatic deletion. The assistant is restricted to public hospital/department information and appointment navigation; it does not diagnose, triage, or recommend treatment.
+The application also includes Razorpay checkout, in-app notification management, encrypted medical-record storage, patient reviews, and a Gemini-powered hospital-information assistant. Patients can add self-reported history, upload and organize PDF/JPEG/PNG reports in authenticated Cloudinary storage, and grant or revoke access for treating doctors. Previews and downloads use five-minute signed URLs. Doctors can access their own records and patient-shared records only for an assigned active care relationship. Administrators can monitor storage and access metadata without viewing clinical contents; the configured retention policy is manual with no automatic deletion. The assistant uses public hospital, department, doctor, and staff-reported bed data for care navigation. Signed-in patients’ appointment-status requests are resolved from their own records locally and are not sent to Gemini. It does not diagnose, triage, or recommend treatment.
 
 The patient appointment dashboard includes an opt-in live location map, nearby hospital list, and doctor matches. GPS is requested only after the patient chooses to share it and continues until they stop tracking or leave the page; nearby matches use approved doctor/hospital records and actual open appointment slots. Distances are straight-line and travel-time figures are rough estimates, not live routing. OpenStreetMap provides map tiles and Google Maps opens directions externally. Hospital locations and emergency-department status must be entered by an administrator; no map or doctor data is fabricated.
 
@@ -32,7 +33,7 @@ Administrators can monitor patient-shared emergency request locations on the das
    npm install
    ```
 
-   Set `MONGODB_URI`, a random `JWT_SECRET` with at least 32 characters, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in `backend/.env`. `CLIENT_ORIGIN` is a comma-separated list of exact frontend origins; do not include paths. To enable doctor profile and medical document uploads, create a Cloudinary account and copy its cloud name, API key, and API secret from the Cloudinary dashboard into `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `backend/.env`. Keep the API secret on the backend only. Restart the backend after changing environment variables. Enable optional integrations by setting `GEMINI_API_KEY` and Razorpay credentials.
+   Set `MONGODB_URI`, a random `JWT_SECRET` with at least 32 characters, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in `backend/.env`. For Atlas, use its connection string in this private environment file; never commit or paste it into source code. `CLIENT_ORIGIN` is a comma-separated list of exact frontend origins; do not include paths. To enable doctor profile and medical document uploads, create a Cloudinary account and copy its cloud name, API key, and API secret from the Cloudinary dashboard into `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `backend/.env`. Keep the API secret on the backend only. Restart the backend after changing environment variables. Enable optional integrations by setting `GEMINI_API_KEY` and Razorpay credentials.
 
    Generate an AES-256-GCM key for medical records:
 
@@ -47,8 +48,8 @@ Administrators can monitor patient-shared emergency request locations on the das
    npm run dev
    ```
 
-   The API listens on `http://localhost:4001`. The seed script creates a local development hospital, departments, sample clinicians, and availability, and refuses to run when `NODE_ENV=production`. Set `DOCTOR_PASSWORD` before seeding if clinician login accounts are needed. Do not use the development seed accounts or sample records in production. The administrator account is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
-   To create or reset only the configured admin account without adding sample data, run `npm run seed:admin`. It refuses to elevate an existing non-admin account.
+   The API listens on `http://localhost:4001`. The seed script creates a local development hospital, departments, sample clinicians, and availability, and refuses to run when `NODE_ENV=production`. Set `DOCTOR_PASSWORD` before seeding if clinician login accounts are needed. Do not use the development seed accounts or sample records in production.
+   To create or reset only the configured Super Admin account without adding sample data, run `npm run seed:admin`. Set `ADMIN_EMAIL` and a password of at least 16 characters containing uppercase, lowercase, a number, and a symbol. The command creates the `super_admin` role, upgrades an existing platform-admin alias, and refuses to change an existing hospital-admin, receptionist, or other non-platform account.
    To add 10 clearly labeled development doctors, 10 test patient accounts, and sample appointment availability, run `npm run seed:demo`. This command is idempotent and refuses to run with `NODE_ENV=production`. Demo doctors use the bundled local portraits; demo patients receive random, undisclosed passwords and cannot sign in.
 
 3. In another terminal, configure and run the frontend:
@@ -73,7 +74,7 @@ Administrators can monitor patient-shared emergency request locations on the das
 | `CLIENT_ORIGIN` | Backend | Exact comma-separated frontend origins |
 | `DNS_SERVERS` | Backend | Optional comma-separated DNS servers for SRV/MongoDB Atlas resolution |
 | `PORT`, `NODE_ENV` | Backend | Runtime port and environment |
-| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Backend | Initial administrator created by the seed command |
+| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Backend | Super Admin account created or reset by `npm run seed:admin` |
 | `DOCTOR_PASSWORD` | Backend | Optional password for local seeded doctors |
 | `MEDICAL_RECORD_ENCRYPTION_KEY` | Backend | Base64-encoded 32-byte encryption key |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Backend | Required for secure doctor profile image and medical document uploads; never expose these to the frontend |
@@ -83,6 +84,8 @@ Administrators can monitor patient-shared emergency request locations on the das
 | `VITE_API_URL` | Frontend | Backend origin; blank uses the local Vite proxy |
 
 `backend/.env.example` and `frontend/.env.example` are templates. Keep real credentials in local ignored `.env` files or deployment environment settings; never commit them.
+
+The Gemini integration reads `GEMINI_API_KEY` and `GEMINI_MODEL` only on the backend. It defaults to `gemini-3.5-flash-lite`; configure the same variables in the Render backend environment and restart/redeploy after changes. If a key has been shared or committed, revoke it and generate a replacement. The backend sends the key in the `x-goog-api-key` header and never returns it to the browser.
 
 For Razorpay Test Mode, configure the test key ID and secret in `backend/.env`. Configure a Razorpay webhook for `/api/payments/webhook`, set its signing secret as `RAZORPAY_WEBHOOK_SECRET`, and subscribe to `payment.authorized`, `payment.captured`, `payment.failed`, `refund.processed`, and `refund.failed`. Checkout remains unavailable until both key values are configured. The webhook verifies Razorpay's signature against the original request body and deduplicates on a hash of that signed body to prevent replayed deliveries from duplicating or overwriting payment state.
 
@@ -157,7 +160,7 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `GET` | `/api/beds`, `/api/beds/options` | Authenticated per-bed inventory, filtered status totals, and scoped hospital/department/filter options; receptionists and hospital admins are restricted to their assigned hospital |
 | `POST`, `PATCH` | `/api/beds`, `/api/beds/:id` | Admin or hospital-admin bed creation and detail/status updates; bed numbers are unique within each hospital |
 | `POST` | `/api/beds/:id/assign`, `/api/beds/:id/discharge` | Admin, hospital-admin, or assigned-hospital receptionist changes between available/reserved and occupied/available; operations are audited |
-| `GET` | `/api/admissions/hospitals`, `/api/admissions/hospitals/:id`, `/api/admissions/room-types` | Public hospital search, aggregate live inventory, and supported room categories |
+| `GET` | `/api/admissions/hospitals`, `/api/admissions/hospitals/:id`, `/api/admissions/room-types` | Public directory of active, verified hospitals; filters include name/location, specialty, ownership, and hospital type, with paginated results, live bed/room counts, and doctors with actual open slots |
 | `GET` | `/api/admissions/rooms` | Staff room inventory, scoped to the receptionist or hospital administrator's assigned hospital |
 | `POST`, `PATCH` | `/api/admissions/rooms`, `/api/admissions/rooms/:id` | Admin/hospital-admin room creation and updates, including type, facilities, price, and status |
 | `POST` | `/api/admissions/rooms/:id/image` | Admin/hospital-admin room image upload |
@@ -175,11 +178,13 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `GET` | `/api/admin/appointments` | Search and filter appointments by status, date range, and patient/doctor/hospital/ID |
 | `GET` | `/api/admin/appointments/export.csv` | Audited CSV export using appointment search and filters; excludes medical-record contents |
 | `PATCH` | `/api/admin/appointments/:id/status`, `/api/admin/appointments/:id/reschedule` | Advance appointment status through its workflow or move it to an available slot |
-| `POST` | `/api/admin/hospitals/:id/image` | Upload or replace a JPEG, PNG, or WebP hospital image (5 MB max) |
+| `POST` | `/api/admin/hospitals/:id/image`, `/api/admin/hospitals/:id/gallery` | Upload/replace a hospital cover image or append a gallery image (JPEG, PNG, or WebP; 5 MB max) |
 | `GET`, `POST` | `/api/admin/departments` | Hospital-scoped admin department list with doctor/appointment counts and department creation |
 | `PATCH`, `DELETE` | `/api/admin/departments/:id` | Update department details/status or delete only after linked doctors, beds, and appointments are reassigned |
 | `POST` | `/api/admin/departments/:id/image` | Upload or replace a JPEG, PNG, or WebP department image (5 MB max) |
-| `POST`, `PATCH` | `/api/admin/hospitals`, `/api/admin/doctors`, `/api/admin/specializations` | Admin management for care locations, clinicians, and specializations |
+| `POST`, `PATCH` | `/api/admin/hospitals`, `/api/admin/hospitals/:id` | System admins create hospitals; authorized admins update profiles, contact verification, ownership, facilities, and settings; hospital admins are scoped to their assigned hospital |
+| `DELETE` | `/api/admin/hospitals/:id` | System-admin-only soft deactivation preserving appointments and audit history |
+| `POST`, `PATCH` | `/api/admin/doctors`, `/api/admin/specializations` | Admin management for clinicians and specializations |
 | `PATCH` | `/api/admin/doctors/:id/approval` | Admin approves or rejects clinician registration |
 | `POST` | `/api/admin/doctors/:id/image` | Authorized admin uploads a doctor profile image (5 MB max) |
 | `PATCH` | `/api/admin/users/:id/status` | Admin activates/deactivates a user |
@@ -214,7 +219,7 @@ The backend tests cover model/index constraints, registration validation, appoin
    - Runtime: Node
    - Build command: `npm ci --omit=dev`
    - Start command: `npm start`
-   - Add `MONGODB_URI`, `JWT_SECRET`, `NODE_ENV=production`, `CLIENT_ORIGIN`, and any required integration credentials as environment variables. Set `DB_NAME` only if the database name is not already in the URI.
+   - Add `MONGODB_URI`, `JWT_SECRET`, `NODE_ENV=production`, `CLIENT_ORIGIN`, and any required integration credentials as environment variables. Set `DB_NAME` only if the database name is not already in the URI. To provision the Super Admin, also add `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run seed:admin` once from the Render Shell. Do not add the seed command to the service start command because it resets the password and invalidates existing sessions each time it runs.
 4. Create a Render **Static Site** connected to the same repository:
    - Root directory: `frontend`
    - Build command: `npm ci --include=dev && npm run build`

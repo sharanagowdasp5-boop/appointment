@@ -111,8 +111,11 @@ test("login portal role and receptionist shift time are validated server-side", 
   assert.equal(loginSchema.safeParse({ ...base, portalRole: "receptionist", shiftStartTime: "09:15" }).success, true);
   assert.equal(loginSchema.safeParse({ ...base, portalRole: "receptionist" }).success, false);
   assert.equal(loginSchema.safeParse({ ...base, portalRole: "doctor", shiftStartTime: "09:15" }).success, false);
-  assert.equal(loginSchema.safeParse({ ...base, portalRole: "super_admin" }).success, false);
-  assert.equal(isAccountAllowedForPortal("staff_admin", "hospital_admin"), true);
+  assert.equal(loginSchema.safeParse({ ...base, portalRole: "super_admin" }).success, true);
+  assert.equal(isAccountAllowedForPortal("staff_admin", "hospital_admin"), false);
+  assert.equal(isAccountAllowedForPortal("staff_admin", "super_admin"), true);
+  assert.equal(isAccountAllowedForPortal("admin", "super_admin"), true);
+  assert.equal(isAccountAllowedForPortal("super_admin", "super_admin"), true);
   assert.equal(isAccountAllowedForPortal("super_admin", "hospital_admin"), false);
   assert.equal(isAccountAllowedForPortal("receptionist", "doctor"), false);
 });

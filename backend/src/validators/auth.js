@@ -7,7 +7,7 @@ const credentials = z.object({
 export const loginSchema = z.object({
   email: credentials.shape.email,
   password: credentials.shape.password,
-  portalRole: z.enum(["patient", "doctor", "receptionist", "hospital_admin"]).optional(),
+  portalRole: z.enum(["patient", "doctor", "receptionist", "hospital_admin", "super_admin"]).optional(),
   shiftStartTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Enter a valid shift start time.").optional(),
 }).strict().superRefine((value, context) => {
   if (value.portalRole === "receptionist" && !value.shiftStartTime) {

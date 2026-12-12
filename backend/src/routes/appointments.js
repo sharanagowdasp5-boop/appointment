@@ -27,9 +27,9 @@ router.patch("/:id/status", authorize("doctor", "staff_admin", "admin", "super_a
 
 router.patch("/:id/cancel", authorize("patient", "doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), validate(cancellationSchema), asyncHandler(appointmentsHandler10));
 
-router.patch("/:id/complete", authorize("doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"), asyncHandler(appointmentsHandler11));
+router.patch("/:id/complete", authorize("doctor", "staff_admin", "admin", "super_admin"), asyncHandler(appointmentsHandler11));
 
-router.patch("/:id/reschedule", authorize("patient", "doctor"), validate(appointmentsRequestSchema1), asyncHandler(appointmentsHandler12));
+router.patch("/:id/reschedule", authorize("patient", "doctor", "receptionist", "staff_admin", "admin", "super_admin", "hospital_admin"), validate(appointmentsRequestSchema1), asyncHandler(appointmentsHandler12));
 
 router.post("/:id/follow-up", authorize("doctor"), validate(followUpSchema), asyncHandler(appointmentsHandler13));
 

@@ -11,11 +11,13 @@ export function publishAvailabilityUpdate(io, doctorId, dates) {
 
 export async function publishAppointmentUpdate(appointment, { io, title, message, action, previousDate }) {
   let recipients = [];
+  let assignedHospital = appointment.hospital;
   try {
     const [patient, doctor] = await Promise.all([
       Patient.findById(appointment.patient).select("user"),
-      Doctor.findById(appointment.doctor).select("user"),
+      Doctor.findById(appointment.doctor).select("user hospital"),
     ]);
+    assignedHospital ||= doctor?.hospital;
     recipients = [patient?.user, doctor?.user].filter(Boolean);
     if (recipients.length) {
       await Notification.insertMany(recipients.map((user) => ({
@@ -41,4 +43,5 @@ export async function publishAppointmentUpdate(appointment, { io, title, message
   publishAvailabilityUpdate(io, appointment.doctor, previousDate ? [appointment.date, previousDate] : [appointment.date]);
   for (const recipient of recipients) io?.to(recipient.toString()).emit("appointment:update", payload);
   io?.to("staff").emit("appointment:update", payload);
+  if (assignedHospital) io?.to(`hospital:${assignedHospital.toString()}`).emit("appointment:update", payload);
 }

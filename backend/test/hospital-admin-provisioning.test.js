@@ -3,7 +3,7 @@ import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
-import { Appointment, AuditLog, Department, Doctor, Hospital, User } from "../src/models/index.js";
+import { Appointment, AuditLog, Department, Doctor, Hospital, Payment, User } from "../src/models/index.js";
 import { errorHandler } from "../src/middleware/index.js";
 import { adminRouter } from "../src/routes/management.js";
 
@@ -15,6 +15,8 @@ function queryResult(value) {
   return {
     select() { return this; },
     sort() { return this; },
+    skip() { return this; },
+    limit() { return this; },
     populate() { return this; },
     lean() { return Promise.resolve(value); },
     then(resolve, reject) { return Promise.resolve(value).then(resolve, reject); },
@@ -31,6 +33,7 @@ async function startApi(context, role) {
   context.mock.method(User, "findById", () => queryResult({
     _id: actorId,
     role,
+    hospital: role === "hospital_admin" ? hospitalId : null,
     isActive: true,
     tokenVersion: 0,
   }));
@@ -115,6 +118,92 @@ test("admins can list active and offline hospital departments", async (context) 
   );
 });
 
+test("hospital administrators only receive their assigned hospital in the listing", async (context) => {
+  let filter;
+  context.mock.method(Hospital, "find", (query) => {
+    filter = query;
+    return queryResult([]);
+  });
+
+  const api = await startApi(context, "hospital_admin");
+  const response = await fetch(`${api.url}/api/admin/hospitals`, {
+    headers: { authorization: api.authorization },
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(filter, { _id: hospitalId });
+});
+
+test("hospital administrators cannot update a hospital outside their assignment", async (context) => {
+  const requestedHospitalId = "507f1f77bcf86cd799439099";
+  let lookupFilter;
+  let updateCount = 0;
+  context.mock.method(Hospital, "findOne", (filter) => {
+    lookupFilter = filter;
+    return queryResult(null);
+  });
+  context.mock.method(Hospital, "findByIdAndUpdate", async () => {
+    updateCount += 1;
+    return {};
+  });
+
+  const api = await startApi(context, "hospital_admin");
+  const response = await fetch(`${api.url}/api/admin/hospitals/${requestedHospitalId}`, {
+    method: "PATCH",
+    headers: { authorization: api.authorization, "content-type": "application/json" },
+    body: JSON.stringify({ name: "Changed Hospital" }),
+  });
+
+  assert.equal(response.status, 404);
+  assert.equal(lookupFilter._id, requestedHospitalId);
+  assert.equal(updateCount, 0);
+});
+
+test("hospital payment summaries use the same assigned-hospital scope as payment rows", async (context) => {
+  const appointmentId = "507f1f77bcf86cd799439098";
+  let paymentFilter;
+  let aggregationFilter;
+  context.mock.method(Appointment, "distinct", async (_field, filter) => {
+    assert.deepEqual(filter, { hospital: hospitalId });
+    return [appointmentId];
+  });
+  context.mock.method(Payment, "find", (filter) => {
+    paymentFilter = filter;
+    return queryResult([]);
+  });
+  context.mock.method(Payment, "countDocuments", async () => 0);
+  context.mock.method(Payment, "aggregate", async (pipeline) => {
+    aggregationFilter = pipeline[0].$match;
+    return [];
+  });
+
+  const api = await startApi(context, "hospital_admin");
+  const response = await fetch(`${api.url}/api/admin/payments`, {
+    headers: { authorization: api.authorization },
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(paymentFilter, { appointment: { $in: [appointmentId] } });
+  assert.deepEqual(aggregationFilter, paymentFilter);
+});
+
+test("hospital administrators receive only appointments from their assigned hospital", async (context) => {
+  let appointmentFilter;
+  context.mock.method(Appointment, "find", (filter) => {
+    appointmentFilter = filter;
+    return queryResult([]);
+  });
+  context.mock.method(Appointment, "countDocuments", async () => 0);
+
+  const api = await startApi(context, "hospital_admin");
+  const response = await fetch(`${api.url}/api/admin/appointments`, {
+    headers: { authorization: api.authorization },
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(appointmentFilter, { hospital: hospitalId });
+});
+
 test("a newly created department is available in the admin department list", async (context) => {
   const department = {
     _id: "507f1f77bcf86cd799439046",
@@ -155,11 +244,12 @@ test("hospital contact settings can be published with a verified emergency phone
     address: {},
   };
   let savedHospital;
-  context.mock.method(Hospital, "findById", () => queryResult(existingHospital));
+  context.mock.method(Hospital, "findOne", () => queryResult(existingHospital));
   context.mock.method(Hospital, "findByIdAndUpdate", (id, update) => {
     savedHospital = { ...existingHospital, ...update.$set };
     return queryResult(savedHospital);
   });
+  context.mock.method(AuditLog, "create", async (entry) => entry);
 
   const api = await startApi(context, "admin");
   const response = await fetch(`${api.url}/api/admin/hospitals/${hospitalId}`, {
@@ -201,6 +291,80 @@ test("hospital administrators cannot create other hospital-admin accounts", asyn
 
   assert.equal(response.status, 403);
   assert.equal(hospitalLookupCount, 0);
+});
+
+test("hospital administrators cannot create or deactivate hospital listings", async (context) => {
+  let hospitalFindCount = 0;
+  let createCount = 0;
+  context.mock.method(Hospital, "findOne", () => {
+    hospitalFindCount += 1;
+    return queryResult({ _id: hospitalId, isActive: true, async save() {} });
+  });
+  context.mock.method(Hospital, "create", async () => {
+    createCount += 1;
+    return { _id: hospitalId };
+  });
+
+  const api = await startApi(context, "hospital_admin");
+  const createResponse = await fetch(`${api.url}/api/admin/hospitals`, {
+    method: "POST",
+    headers: { authorization: api.authorization, "content-type": "application/json" },
+    body: JSON.stringify({ name: "Another Hospital", ownership: "private" }),
+  });
+  const deleteResponse = await fetch(`${api.url}/api/admin/hospitals/${hospitalId}`, {
+    method: "DELETE",
+    headers: { authorization: api.authorization },
+  });
+
+  assert.equal(createResponse.status, 403);
+  assert.equal(deleteResponse.status, 403);
+  assert.equal(hospitalFindCount, 0);
+  assert.equal(createCount, 0);
+});
+
+test("system administrators can create a hospital listing", async (context) => {
+  let createdHospital;
+  context.mock.method(Hospital, "create", async (details) => {
+    createdHospital = { _id: hospitalId, ...details };
+    return createdHospital;
+  });
+
+  const api = await startApi(context, "admin");
+  const response = await fetch(`${api.url}/api/admin/hospitals`, {
+    method: "POST",
+    headers: { authorization: api.authorization, "content-type": "application/json" },
+    body: JSON.stringify({
+      name: "Community Hospital",
+      ownership: "government",
+      contactDetailsVerified: false,
+    }),
+  });
+
+  assert.equal(response.status, 201);
+  assert.equal(createdHospital.name, "Community Hospital");
+  assert.equal(createdHospital.ownership, "government");
+});
+
+test("system administrators deactivate hospitals without deleting their records", async (context) => {
+  const hospital = {
+    _id: hospitalId,
+    isActive: true,
+    async save() {},
+  };
+  let auditEntry;
+  context.mock.method(Hospital, "findOne", () => queryResult(hospital));
+  context.mock.method(AuditLog, "create", async (entry) => { auditEntry = entry; });
+
+  const api = await startApi(context, "admin");
+  const response = await fetch(`${api.url}/api/admin/hospitals/${hospitalId}`, {
+    method: "DELETE",
+    headers: { authorization: api.authorization },
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(hospital.isActive, false);
+  assert.equal(auditEntry.action, "hospital.deactivated");
+  assert.equal((await response.json()).hospital.isActive, false);
 });
 
 test("hospital-admin creation rejects inactive hospitals and duplicate email addresses", async (context) => {

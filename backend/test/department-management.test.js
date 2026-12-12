@@ -169,7 +169,7 @@ test("hospital administrators only receive departments, doctors, and hospitals f
   assert.deepEqual(filters, {
     departments: { hospital: hospitalId },
     doctors: { hospital: hospitalId },
-    hospitals: { hospital: hospitalId },
+    hospitals: { _id: hospitalId },
   });
 });
 

@@ -7,6 +7,8 @@ import {
   AuditLog,
   AdmissionBooking,
   Bed,
+  Department,
+  Doctor,
   Hospital,
   Patient,
   Room,
@@ -24,6 +26,7 @@ function queryResult(value) {
   return {
     select() { return this; },
     sort() { return this; },
+    skip() { return this; },
     limit() { return this; },
     session() { return this; },
     populate() { return this; },
@@ -145,16 +148,25 @@ test("a patient's pending booking response omits room and bed allocation details
   assert.equal("bed" in result.bookings[0], false);
 });
 
-test("public hospital availability is live and excludes private room identifiers", async (context) => {
+test("public hospital directory filters verified hospitals and returns live availability", async (context) => {
   const updatedAt = new Date("2026-01-02T03:04:05.000Z");
   const roomId = "507f1f77bcf86cd799439061";
-  context.mock.method(Hospital, "find", () => queryResult([{
+  let hospitalFilter;
+  context.mock.method(Hospital, "find", (filter) => {
+    hospitalFilter = filter;
+    return queryResult([{
     _id: hospitalId,
-    name: "Public Hospital",
-    contactDetailsVerified: false,
+    name: "Central Hospital",
+    contactDetailsVerified: true,
     address: { city: "Example City" },
     bedInventory: { totalBeds: 999, occupiedBeds: 0 },
-  }]));
+    }]);
+  });
+  context.mock.method(Hospital, "countDocuments", async () => 1);
+  context.mock.method(Department, "distinct", async () => [hospitalId]);
+  context.mock.method(Department, "find", () => queryResult([]));
+  context.mock.method(Doctor, "distinct", async () => []);
+  context.mock.method(Doctor, "find", () => queryResult([]));
   context.mock.method(Room, "find", () => queryResult([{
     _id: roomId,
     hospital: hospitalId,
@@ -186,16 +198,24 @@ test("public hospital availability is live and excludes private room identifiers
     const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
   });
   context.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
-  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/admissions/hospitals`);
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/admissions/hospitals?q=Central&city=Example%20City&specialty=Cardiology&ownership=government&page=1&pageSize=8`);
   const result = await response.json();
   assert.equal(response.status, 200);
+  assert.equal(hospitalFilter.isActive, true);
+  assert.equal(hospitalFilter.contactDetailsVerified, true);
+  assert.equal(hospitalFilter.ownership, "government");
+  assert.deepEqual(hospitalFilter._id, { $in: [hospitalId] });
+  assert.equal(hospitalFilter["address.city"] instanceof RegExp, true);
+  assert.equal(hospitalFilter.$or.length, 3);
+  assert.equal(result.total, 1);
+  assert.equal(result.page, 1);
   const [hospital] = result.hospitals;
   assert.equal(hospital.availability.byType.private.available, 2);
   assert.equal(hospital.availability.lastUpdatedAt, updatedAt.toISOString());
   assert.equal(hospital.roomTypes[0].availableBedCount, 2);
   assert.equal("bedInventory" in hospital, false);
   assert.equal("rooms" in hospital, false);
-  assert.equal("address" in hospital, false);
+  assert.deepEqual(hospital.address, { city: "Example City" });
   assert.equal("roomNumber" in hospital.roomTypes[0], false);
 });
 

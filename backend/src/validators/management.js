@@ -62,6 +62,7 @@ export const managementRequestSchema2 = z.object({
 export const managementRequestSchema3 = z.object({
   name: z.string().trim().min(2).max(120),
   hospitalType: z.enum(["general", "multispecialty", "specialty", "clinic", "maternity", "pediatric"]).optional(),
+  ownership: z.enum(["government", "private"]).optional(),
   facilities: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
   services: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
   description: z.string().max(1000).optional(),
@@ -80,6 +81,7 @@ export const managementRequestSchema3 = z.object({
 export const managementRequestSchema4 = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   hospitalType: z.enum(["general", "multispecialty", "specialty", "clinic", "maternity", "pediatric"]).optional(),
+  ownership: z.enum(["government", "private"]).optional(),
   facilities: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
   services: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
   description: z.string().max(1000).optional(),
@@ -95,6 +97,17 @@ export const managementRequestSchema4 = z.object({
   address: hospitalAddressSchema.optional(),
   location: hospitalLocationSchema.optional(),
 });
+
+export const hospitalListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(100000).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+  search: z.string().trim().max(100).optional(),
+  ownership: z.enum(["government", "private", "all"]).optional(),
+  status: z.enum(["active", "inactive", "all"]).optional(),
+  verification: z.enum(["verified", "unverified", "all"]).optional(),
+  sortBy: z.enum(["name", "createdAt", "updatedAt", "ownership"]).optional(),
+  sortOrder: z.enum(["asc", "desc"]).optional(),
+}).strict();
 
 export const managementRequestSchema5 = z.object({
   name: z.string().trim().min(2).max(100),

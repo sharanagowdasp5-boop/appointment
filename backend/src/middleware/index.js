@@ -3,10 +3,11 @@ import { z } from "zod";
 import { Patient, User } from "../models/index.js";
 
 export class AppError extends Error {
-  constructor(status, message, details) {
+  constructor(status, message, details, { expose = status < 500 } = {}) {
     super(message);
     this.status = status;
     this.details = details;
+    this.expose = expose;
   }
 }
 
@@ -82,7 +83,7 @@ export const errorHandler = (error, _request, response, _next) => {
     };
     console.error("API request failed:", details);
   }
-  const message = status >= 500 && isProduction
+  const message = status >= 500 && isProduction && !error?.expose
     ? "An unexpected error occurred. Please try again."
     : sanitizeErrorText(error?.message);
   return response.status(status).json({

@@ -4,7 +4,7 @@ import { useApp } from "../contexts/AppContext";
 import { api } from "../api/client";
 import LogoMark from "../Components/LogoMark";
 import heroCareTeam from "../assets/header_img.png";
-import { getLoginDestination, isStaffRoleAllowedForPortal, STAFF_LOGIN_OPTIONS } from "../services/roleRouting";
+import { getLoginDestination, isStaffRoleAllowedForPortal, normalizeUserRole, STAFF_LOGIN_OPTIONS } from "../services/roleRouting";
 
 const phoneCountries = [
   { country: "Argentina", iso: "AR", dialCode: "+54" },
@@ -204,13 +204,22 @@ export default function Login() {
         body = registration;
       }
       const { token, user } = await api(`/auth/${isRegister ? "register" : "login"}`, { method: "POST", body });
-      if (!isRegister && !isStaffRoleAllowedForPortal(user.role, isStaffLogin ? staffPortalRole : "patient")) {
-        throw new Error("This account cannot access the selected login portal.");
+      const role = normalizeUserRole(user?.role);
+      if (!role) {
+        throw new Error("Your account has an unrecognized role. Contact an administrator.");
+      }
+      const authenticatedUser = { ...user, role };
+      if (!isRegister && !isStaffRoleAllowedForPortal(role, isStaffLogin ? staffPortalRole : "patient")) {
+        const roleLabel = role.replaceAll("_", " ");
+        const portalLabel = isStaffLogin
+          ? STAFF_LOGIN_OPTIONS.find((option) => option.value === staffPortalRole)?.label || "selected staff"
+          : "Patient";
+        throw new Error(`Your account is registered as ${roleLabel}; select the ${portalLabel} portal.`);
       }
       localStorage.setItem("medibook-token", token);
-      localStorage.setItem("medibook-user", JSON.stringify(user));
-      setUser(user);
-      navigate(getLoginDestination(user.role, {
+      localStorage.setItem("medibook-user", JSON.stringify(authenticatedUser));
+      setUser(authenticatedUser);
+      navigate(getLoginDestination(role, {
         requestedPath: location.state?.from,
         staffLogin: isStaffLogin,
       }), { replace: true, state: location.state?.fromState });
@@ -281,8 +290,8 @@ export default function Login() {
             </div>}
 
             {isStaffLogin && <div className="auth-staff-note">
-              <strong>Hospital staff login</strong>
-              <span>Doctor, receptionist, hospital admin</span>
+              <strong>Staff and administrator sign-in</strong>
+              <span>Choose your role to open the right workspace.</span>
               <button type="button" className="auth-inline-link" onClick={startStaffRegistration}>New staff? View registration options</button>
             </div>}
 
@@ -352,6 +361,8 @@ export default function Login() {
                     {STAFF_LOGIN_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
                   </select>
                 </label>
+                {staffPortalRole === "hospital_admin" && <p className="muted-copy">Manage your assigned hospital and its care teams.</p>}
+                {staffPortalRole === "super_admin" && <p className="muted-copy">Manage the MediBook platform across all hospitals.</p>}
                 {staffPortalRole === "receptionist" && <>
                   <label>Shift start time<input type="time" value={shiftStartTime} onChange={(event) => setShiftStartTime(event.target.value)} required /></label>
                   <p className="muted-copy">Your shift start time will be recorded with this sign-in.</p>

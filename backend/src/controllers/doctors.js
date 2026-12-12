@@ -325,7 +325,7 @@ export async function doctorsHandler10(request, response) {
 }
 
 export async function doctorsHandler11(_request, response) {
-  const hospitals = await Hospital.find({ isActive: true }).sort({ name: 1 }).lean();
+  const hospitals = await Hospital.find({ isActive: true, contactDetailsVerified: true }).sort({ name: 1 }).lean();
   for (const hospital of hospitals) {
     if (hospital.contactDetailsVerified) continue;
     delete hospital.address;

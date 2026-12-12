@@ -4,7 +4,7 @@ import mongoose from "mongoose";
 import { connectDB } from "../config/database.js";
 import { User } from "../models/index.js";
 
-const adminRoles = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"];
+const platformAdminRoles = new Set(["staff_admin", "admin", "super_admin"]);
 const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.ADMIN_PASSWORD;
 
@@ -19,26 +19,27 @@ await connectDB();
 
 try {
   const existing = await User.findOne({ email }).select("+passwordHash +tokenVersion");
-  if (existing && !adminRoles.includes(existing.role)) {
-    throw new Error("The configured admin email belongs to a non-admin account; refusing to change its role.");
+  if (existing && !platformAdminRoles.has(existing.role)) {
+    throw new Error("The configured admin email belongs to a non-platform-admin account; refusing to change its role or password.");
   }
 
   const passwordHash = await bcrypt.hash(password, 12);
   if (existing) {
-    existing.name = process.env.ADMIN_NAME?.trim() || "MediBook Admin";
+    existing.name = process.env.ADMIN_NAME?.trim() || "MediBook Super Admin";
+    existing.role = "super_admin";
     existing.passwordHash = passwordHash;
     existing.tokenVersion = (existing.tokenVersion || 0) + 1;
     existing.isActive = true;
     await existing.save();
-    console.log("Configured admin account updated in MongoDB.");
+    console.log("Configured Super Admin account updated in MongoDB.");
   } else {
     await User.create({
-      name: process.env.ADMIN_NAME?.trim() || "MediBook Admin",
+      name: process.env.ADMIN_NAME?.trim() || "MediBook Super Admin",
       email,
-      role: "admin",
+      role: "super_admin",
       passwordHash,
     });
-    console.log("Configured admin account created in MongoDB.");
+    console.log("Configured Super Admin account created in MongoDB.");
   }
 } finally {
   await mongoose.disconnect();

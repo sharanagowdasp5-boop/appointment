@@ -2,7 +2,8 @@ import bcrypt from "bcryptjs";
 import { Appointment, AuditLog, Bed, Department, Doctor, DoctorAvailability, EmergencyRequest, Hospital, MedicalAccessLog, MedicalRecord, NewsletterSubscription, Notification, Patient, Payment, Specialization, User } from "../models/index.js";
 import { AppError, asyncHandler, authorize, objectId, requireAuth, validate } from "../middleware/index.js";
 import { hospitalClock, isPastSlot } from "../helpers/time.js";
-import { deleteDepartmentImage, receiveDepartmentImage, receiveDoctorImage, uploadDepartmentImage, uploadDoctorImage, uploadHospitalImage } from "../services/doctor-images.js";
+import { assignedHospitalId } from "../helpers/role-access.js";
+import { deleteDepartmentImage, receiveDepartmentImage, receiveDoctorImage, uploadDepartmentImage, uploadDoctorImage, uploadHospitalGalleryImage, uploadHospitalImage } from "../services/doctor-images.js";
 import { buildBedAvailabilitySnapshot } from "../services/bed-availability.js";
 import { bedInventoryInputSchema } from "../validators/bed-availability.js";
 import { csvCell } from "../helpers/csv.js";
@@ -40,6 +41,32 @@ function departmentHospitalFilter(user) {
   if (!hospitalId) throw new AppError(403, "Your administrator account is not assigned to a hospital.");
   return { hospital: hospitalId };
 }
+function managedHospitalFilter(user) {
+  if (user.role !== "hospital_admin") return {};
+  const hospitalId = user.hospital?.toString();
+  if (!hospitalId) throw new AppError(403, "Your administrator account is not assigned to a hospital.");
+  return { _id: hospitalId };
+}
+function assignedHospitalFilter(user) {
+  if (user.role !== "hospital_admin") return {};
+  const hospitalId = assignedHospitalId(user);
+  if (!hospitalId) throw new AppError(403, "Your administrator account is not assigned to a hospital.");
+  return { hospital: hospitalId };
+}
+function assignedHospital(user) {
+  if (user.role !== "hospital_admin") return null;
+  const hospitalId = assignedHospitalId(user);
+  if (!hospitalId) throw new AppError(403, "Your administrator account is not assigned to a hospital.");
+  return hospitalId;
+}
+async function findManagedHospital(request, hospitalId) {
+  const hospital = await Hospital.findOne({
+    ...managedHospitalFilter(request.user),
+    _id: parseId(hospitalId),
+  });
+  if (!hospital) throw new AppError(404, "Hospital was not found.");
+  return hospital;
+}
 async function findManagedDepartment(request, departmentId) {
   const department = await Department.findOne({
     _id: parseId(departmentId),
@@ -47,6 +74,14 @@ async function findManagedDepartment(request, departmentId) {
   });
   if (!department) throw new AppError(404, "Department was not found.");
   return department;
+}
+async function findManagedDoctor(request, doctorId) {
+  const doctor = await Doctor.findOne({
+    _id: parseId(doctorId),
+    ...departmentHospitalFilter(request.user),
+  });
+  if (!doctor) throw new AppError(404, "Doctor was not found.");
+  return doctor;
 }
 function departmentDto(department, extra = {}) {
   const value = typeof department.toObject === "function" ? department.toObject() : { ...department };
@@ -143,8 +178,8 @@ function departmentWriteConflict(error) {
   }
   return new AppError(409, "A department with this name already exists at the selected hospital.");
 }
-async function buildAdminAppointmentFilter(query) {
-  const filter = {};
+async function buildAdminAppointmentFilter(query, user) {
+  const filter = assignedHospitalFilter(user);
   if (query.status && !appointmentStatuses.includes(query.status)) throw new AppError(400, "Choose a valid appointment status.");
   if (query.status) filter.status = query.status;
   if (query.from || query.to) {
@@ -221,10 +256,12 @@ export async function managementHandler3(request, response) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== dateValue) {
     throw new AppError(400, "Enter a valid queue date.");
   }
-  const activeDoctorIds = await Appointment.distinct("doctor", {
+  const appointmentFilter = {
     date,
     status: { $in: ["confirmed", "checked-in", "in-consultation"] },
-  });
+    ...assignedHospitalFilter(request.user),
+  };
+  const activeDoctorIds = await Appointment.distinct("doctor", appointmentFilter);
   const doctors = activeDoctorIds.length ? await Doctor.find({
     _id: { $in: activeDoctorIds },
     isActive: true,
@@ -259,6 +296,10 @@ export async function managementHandler4(request, response) {
   const page = Math.max(Number(request.query.page) || 1, 1);
   const pageSize = Math.min(Math.max(Number(request.query.pageSize) || 25, 1), 100);
   const filter = {};
+  const hospitalId = assignedHospital(request.user);
+  if (hospitalId) {
+    filter.appointment = { $in: await Appointment.distinct("_id", { hospital: hospitalId }) };
+  }
   if (request.query.status) {
     if (!["created", "processing", "pending", "paid", "failed", "refund-pending", "refunded", "cancelled"].includes(request.query.status)) {
       throw new AppError(400, "Choose a valid payment status.");
@@ -275,6 +316,7 @@ export async function managementHandler4(request, response) {
       .populate({ path: "appointment", select: "date slot status doctor", populate: { path: "doctor", select: "name speciality" } }),
     Payment.countDocuments(filter),
     Payment.aggregate([
+      { $match: filter },
       { $group: {
         _id: null,
         paidOnline: { $sum: { $cond: [{ $and: [{ $eq: ["$status", "paid"] }, { $eq: ["$paymentMethod", "razorpay"] }] }, "$amount", 0] } },
@@ -320,9 +362,10 @@ export async function managementHandler5(request, response) {
   if (!appointment || !["confirmed", "checked-in", "in-consultation", "completed"].includes(appointment.status)) {
     throw new AppError(409, "Cash can be collected only after the appointment has been confirmed.");
   }
-  if (request.user.role === "receptionist") {
-    if (!request.user.hospital) throw new AppError(403, "Ask an administrator to assign your receptionist account to a hospital.");
-    if (appointment.hospital?.toString() !== request.user.hospital.toString()) {
+  if (["receptionist", "hospital_admin"].includes(request.user.role)) {
+    const hospitalId = assignedHospitalId(request.user);
+    if (!hospitalId) throw new AppError(403, "Ask an administrator to assign your account to a hospital.");
+    if (appointment.hospital?.toString() !== hospitalId) {
       throw new AppError(404, "A pending Cash at Hospital payment was not found.");
     }
   }
@@ -414,13 +457,41 @@ export async function managementHandler6(_request, response) {
 }
 
 export async function managementHandler7(request, response) {
-  return response.json({
-  hospitals: await Hospital.find(departmentHospitalFilter(request.user)).sort({ name: 1 }),
-});
+  const query = request.validatedQuery || {};
+  const filter = { ...managedHospitalFilter(request.user) };
+  if (query.search) {
+    const expression = new RegExp(escapeRegex(query.search), "i");
+    filter.$or = [
+      { name: expression },
+      { "address.city": expression },
+      { "address.region": expression },
+      { email: expression },
+      { phone: expression },
+    ];
+  }
+  if (query.ownership && query.ownership !== "all") filter.ownership = query.ownership;
+  if (query.status && query.status !== "all") filter.isActive = query.status === "active";
+  if (query.verification && query.verification !== "all") {
+    filter.contactDetailsVerified = query.verification === "verified";
+  }
+  const sortBy = query.sortBy || "name";
+  const sortOrder = query.sortOrder === "desc" ? -1 : 1;
+  const sort = { [sortBy]: sortOrder, _id: 1 };
+  if (!query.page && !query.pageSize) {
+    return response.json({ hospitals: await Hospital.find(filter).sort(sort) });
+  }
+
+  const page = query.page || 1;
+  const pageSize = query.pageSize || 12;
+  const [hospitals, total] = await Promise.all([
+    Hospital.find(filter).sort(sort).skip((page - 1) * pageSize).limit(pageSize).lean(),
+    Hospital.countDocuments(filter),
+  ]);
+  return response.json({ hospitals, page, pageSize, total, totalPages: Math.ceil(total / pageSize) });
 }
 
-export async function managementHandler8(_request, response) {
-  const hospitals = await Hospital.find({ isActive: true }).select("name bedInventory").sort({ name: 1 }).lean();
+export async function managementHandler8(request, response) {
+  const hospitals = await Hospital.find({ isActive: true, ...managedHospitalFilter(request.user) }).select("name bedInventory").sort({ name: 1 }).lean();
   return response.json(buildBedAvailabilitySnapshot(hospitals));
 }
 
@@ -451,8 +522,11 @@ export async function managementHandler12(request, response) {
 
 export async function managementHandler13(request, response) {
   const id = parseId(request.params.id);
-  const existing = await Hospital.findById(id);
-  if (!existing) throw new AppError(404, "Hospital was not found.");
+  const existing = await findManagedHospital(request, id);
+  if (request.user.role === "hospital_admin"
+    && (Object.hasOwn(request.body, "isActive") || Object.hasOwn(request.body, "contactDetailsVerified"))) {
+    throw new AppError(403, "Only a platform administrator can change hospital activation or verification status.");
+  }
   if (request.body.contactDetailsVerified === true) {
     const currentAddress = existing.address?.toObject ? existing.address.toObject() : existing.address || {};
     const address = { ...currentAddress, ...request.body.address };
@@ -462,16 +536,37 @@ export async function managementHandler13(request, response) {
       || Boolean(address.line1 || address.city);
     if (!hasPublicContact) throw new AppError(400, "Add a real phone, email, or address before publishing hospital contact details.");
   }
-  const hospital = await Hospital.findByIdAndUpdate(id, { $set: request.body }, { new: true, runValidators: true });
+  const hospital = await Hospital.findByIdAndUpdate(existing._id, { $set: request.body }, { new: true, runValidators: true });
+  await writeAuditLog(request, "hospital.updated", "Hospital", id, { fields: Object.keys(request.body) });
   return response.json({ hospital });
 }
 
 export async function managementHandler39(request, response) {
   const id = parseId(request.params.id);
-  const hospital = await Hospital.findById(id);
-  if (!hospital) throw new AppError(404, "Hospital was not found.");
+  const hospital = await findManagedHospital(request, id);
   hospital.image = await uploadHospitalImage(request.file, id.toString());
   await hospital.save();
+  await writeAuditLog(request, "hospital.image_updated", "Hospital", hospital._id);
+  return response.json({ hospital });
+}
+
+export async function managementHandler43(request, response) {
+  const id = parseId(request.params.id);
+  const hospital = await findManagedHospital(request, id);
+  if ((hospital.images || []).length >= 12) throw new AppError(409, "A hospital gallery can contain up to 12 images.");
+  const image = await uploadHospitalGalleryImage(request.file, id.toString());
+  hospital.images = [...new Set([...(hospital.images || []), image])];
+  await hospital.save();
+  await writeAuditLog(request, "hospital.gallery_image_added", "Hospital", hospital._id);
+  return response.status(201).json({ hospital });
+}
+
+export async function managementHandler44(request, response) {
+  const id = parseId(request.params.id);
+  const hospital = await findManagedHospital(request, id);
+  hospital.isActive = false;
+  await hospital.save();
+  await writeAuditLog(request, "hospital.deactivated", "Hospital", hospital._id);
   return response.json({ hospital });
 }
 
@@ -508,8 +603,7 @@ export async function managementHandler41(request, response) {
 
 export async function managementHandler14(request, response) {
   const id = parseId(request.params.id);
-  const hospital = await Hospital.findById(id);
-  if (!hospital) throw new AppError(404, "Hospital was not found.");
+  const hospital = await findManagedHospital(request, id);
 
   hospital.bedInventory = {
     ...request.body,
@@ -563,6 +657,10 @@ export async function managementHandler15(request, response) {
 export async function managementHandler16(request, response) {
   const department = await findManagedDepartment(request, request.params.id);
   const { assignedDoctors, ...changes } = request.body;
+  const hospitalId = assignedHospital(request.user);
+  if (hospitalId && changes.hospital && changes.hospital !== hospitalId) {
+    throw new AppError(403, "You can only keep this department at your assigned hospital.");
+  }
   if (changes.name !== undefined) await assertDepartmentNameAvailable(department.hospital, changes.name, department._id);
   if (Object.hasOwn(changes, "departmentCode")) {
     if (!changes.departmentCode) changes.departmentCode = undefined;
@@ -595,14 +693,26 @@ export async function managementHandler16(request, response) {
   return response.json({ department: result });
 }
 
-export async function managementHandler17(_request, response) {
+export async function managementHandler17(request, response) {
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
   const tomorrow = new Date(today);
   tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
   const since = new Date(today);
   since.setUTCDate(since.getUTCDate() - 29);
+  const hospitalId = assignedHospital(request.user);
+  const hospitalValue = hospitalId ? (request.user.hospital?._id || request.user.hospital) : null;
+  const hospitalFilter = hospitalId ? { hospital: hospitalValue } : {};
   const activeEmergencyStatuses = ["requested", "acknowledged", "in-progress"];
+  const appointmentRevenuePipeline = [
+    { $match: { status: "paid" } },
+    ...(hospitalId ? [
+      { $lookup: { from: "appointments", localField: "appointment", foreignField: "_id", as: "appointmentRecord" } },
+      { $unwind: "$appointmentRecord" },
+      { $match: { "appointmentRecord.hospital": hospitalValue } },
+    ] : []),
+    { $group: { _id: null, total: { $sum: "$amount" } } },
+  ];
   const [
     totalPatients,
     totalDoctors,
@@ -619,20 +729,20 @@ export async function managementHandler17(_request, response) {
     hospitalPerformance,
     doctorPerformance,
   ] = await Promise.all([
-    Patient.countDocuments(),
-    Doctor.countDocuments({ isActive: true, $or: [{ approvalStatus: "approved" }, { approvalStatus: { $exists: false } }] }),
-    Appointment.countDocuments(),
-    Hospital.countDocuments({ isActive: true }),
-    Appointment.countDocuments({ date: { $gte: today, $lt: tomorrow } }),
-    Appointment.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
-    Doctor.countDocuments({ approvalStatus: "pending" }),
-    EmergencyRequest.countDocuments({ status: { $in: activeEmergencyStatuses } }),
-    EmergencyRequest.countDocuments({ type: "ambulance", status: { $in: activeEmergencyStatuses } }),
-    Payment.aggregate([{ $match: { status: "paid" } }, { $group: { _id: null, total: { $sum: "$amount" } } }]),
-    Appointment.aggregate([{ $match: { date: { $gte: since }, status: { $nin: ["cancelled", "rejected"] } } }, { $lookup: { from: "doctors", localField: "doctor", foreignField: "_id", as: "doctor" } }, { $unwind: "$doctor" }, { $group: { _id: "$doctor.speciality", appointments: { $sum: 1 } } }, { $sort: { appointments: -1 } }, { $limit: 8 }]),
-    Appointment.aggregate([{ $match: { date: { $gte: since }, status: { $nin: ["cancelled", "rejected"] } } }, { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }, appointments: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
-    Appointment.aggregate([{ $match: { date: { $gte: since }, status: { $nin: ["cancelled", "rejected"] }, hospital: { $exists: true } } }, { $group: { _id: "$hospital", appointments: { $sum: 1 } } }, { $sort: { appointments: -1 } }, { $limit: 5 }, { $lookup: { from: "hospitals", localField: "_id", foreignField: "_id", as: "hospital" } }, { $unwind: "$hospital" }, { $project: { _id: "$hospital._id", name: "$hospital.name", appointments: 1 } }]),
-    Appointment.aggregate([{ $match: { date: { $gte: since }, status: "completed" } }, { $group: { _id: "$doctor", completedAppointments: { $sum: 1 } } }, { $sort: { completedAppointments: -1 } }, { $limit: 5 }, { $lookup: { from: "doctors", localField: "_id", foreignField: "_id", as: "doctor" } }, { $unwind: "$doctor" }, { $project: { _id: "$doctor._id", name: "$doctor.name", speciality: "$doctor.speciality", completedAppointments: 1 } }]),
+    hospitalId ? Patient.countDocuments({ _id: { $in: await Appointment.distinct("patient", hospitalFilter) } }) : Patient.countDocuments(),
+    Doctor.countDocuments({ ...hospitalFilter, isActive: true, $or: [{ approvalStatus: "approved" }, { approvalStatus: { $exists: false } }] }),
+    Appointment.countDocuments(hospitalFilter),
+    Hospital.countDocuments({ isActive: true, ...managedHospitalFilter(request.user) }),
+    Appointment.countDocuments({ ...hospitalFilter, date: { $gte: today, $lt: tomorrow } }),
+    Appointment.aggregate([{ $match: hospitalFilter }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
+    Doctor.countDocuments({ ...hospitalFilter, approvalStatus: "pending" }),
+    EmergencyRequest.countDocuments({ ...hospitalFilter, status: { $in: activeEmergencyStatuses } }),
+    EmergencyRequest.countDocuments({ ...hospitalFilter, type: "ambulance", status: { $in: activeEmergencyStatuses } }),
+    Payment.aggregate(appointmentRevenuePipeline),
+    Appointment.aggregate([{ $match: { ...hospitalFilter, date: { $gte: since }, status: { $nin: ["cancelled", "rejected"] } } }, { $lookup: { from: "doctors", localField: "doctor", foreignField: "_id", as: "doctor" } }, { $unwind: "$doctor" }, { $group: { _id: "$doctor.speciality", appointments: { $sum: 1 } } }, { $sort: { appointments: -1 } }, { $limit: 8 }]),
+    Appointment.aggregate([{ $match: { ...hospitalFilter, date: { $gte: since }, status: { $nin: ["cancelled", "rejected"] } } }, { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }, appointments: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+    Appointment.aggregate([{ $match: { ...hospitalFilter, date: { $gte: since }, status: { $nin: ["cancelled", "rejected"] }, hospital: { $exists: true } } }, { $group: { _id: "$hospital", appointments: { $sum: 1 } } }, { $sort: { appointments: -1 } }, { $limit: 5 }, { $lookup: { from: "hospitals", localField: "_id", foreignField: "_id", as: "hospital" } }, { $unwind: "$hospital" }, { $project: { _id: "$hospital._id", name: "$hospital.name", appointments: 1 } }]),
+    Appointment.aggregate([{ $match: { ...hospitalFilter, date: { $gte: since }, status: "completed" } }, { $group: { _id: "$doctor", completedAppointments: { $sum: 1 } } }, { $sort: { completedAppointments: -1 } }, { $limit: 5 }, { $lookup: { from: "doctors", localField: "_id", foreignField: "_id", as: "doctor" } }, { $unwind: "$doctor" }, { $project: { _id: "$doctor._id", name: "$doctor.name", speciality: "$doctor.speciality", completedAppointments: 1 } }]),
   ]);
   const count = daily.reduce((total, item) => total + item.appointments, 0);
   const appointmentCounts = Object.fromEntries(statusCounts.map(({ _id, count: statusCount }) => [_id, statusCount]));
@@ -665,12 +775,19 @@ export async function managementHandler17(_request, response) {
 
 export async function managementHandler18(request, response) {
   const page = Math.max(Number(request.query.page) || 1, 1);
-  const users = await User.find().select("name email role isActive createdAt hospital").populate("hospital", "name").sort({ createdAt: -1 }).skip((page - 1) * 25).limit(25);
+  const filter = request.user.role === "hospital_admin"
+    ? { role: "receptionist", hospital: assignedHospital(request.user) }
+    : {};
+  const users = await User.find(filter).select("name email role isActive createdAt hospital").populate("hospital", "name").sort({ createdAt: -1 }).skip((page - 1) * 25).limit(25);
   return response.json({ users, page, pageSize: 25 });
 }
 
 export async function managementHandler19(request, response) {
-  const hospital = await Hospital.findOne({ _id: request.body.hospitalId, isActive: true }).select("_id name");
+  const assignedId = assignedHospital(request.user);
+  if (assignedId && request.body.hospitalId !== assignedId) {
+    throw new AppError(403, "You can only add receptionists to your assigned hospital.");
+  }
+  const hospital = await Hospital.findOne({ _id: assignedId || request.body.hospitalId, isActive: true }).select("_id name");
   if (!hospital) throw new AppError(404, "An active hospital was not found.");
   const user = await User.create({
     name: request.body.name,
@@ -745,11 +862,15 @@ export async function managementHandler21(request, response) {
 }
 
 export async function managementHandler22(request, response) {
+  const hospitalId = assignedHospital(request.user);
+  const filter = hospitalId
+    ? { _id: { $in: await Appointment.distinct("patient", { hospital: hospitalId }) } }
+    : {};
   await writeAuditLog(request, "patients.exported", "Patient");
   response.setHeader("Content-Type", "text/csv; charset=utf-8");
   response.setHeader("Content-Disposition", 'attachment; filename="patients.csv"');
   response.write("Patient ID,Name,Email,Phone,Date of birth,Gender,Registered at,Account status\r\n");
-  const cursor = Patient.find().sort({ createdAt: -1 }).populate(patientPopulate).cursor();
+  const cursor = Patient.find(filter).sort({ createdAt: -1 }).populate(patientPopulate).cursor();
   for await (const patient of cursor) {
     if (request.destroyed) break;
     const user = patient.user;
@@ -772,7 +893,11 @@ export async function managementHandler23(request, response) {
   const page = Math.max(Number(request.query.page) || 1, 1);
   const pageSize = Math.min(Math.max(Number(request.query.pageSize) || 25, 1), 100);
   const search = String(request.query.search || "").trim().slice(0, 100);
-  let filter = {};
+  const clauses = [];
+  const hospitalId = assignedHospital(request.user);
+  if (hospitalId) {
+    clauses.push({ _id: { $in: await Appointment.distinct("patient", { hospital: hospitalId }) } });
+  }
   if (search) {
     const expression = new RegExp(escapeRegex(search), "i");
     const userFilter = { role: "patient", $or: [{ name: expression }, { email: expression }, { phone: expression }] };
@@ -780,14 +905,15 @@ export async function managementHandler23(request, response) {
       User.find(userFilter).select("_id"),
       /^[a-f\d]{24}$/i.test(search) ? Patient.findById(search).select("_id") : null,
     ]);
-    filter = {
+    clauses.push({
       $or: [
         { user: { $in: users.map((item) => item._id) } },
         { phone: expression },
         ...(exactPatient ? [{ _id: exactPatient._id }] : []),
       ],
-    };
+    });
   }
+  const filter = clauses.length > 1 ? { $and: clauses } : clauses[0] || {};
   const [patients, total] = await Promise.all([
     Patient.find(filter).sort({ createdAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).populate(patientPopulate),
     Patient.countDocuments(filter),
@@ -811,11 +937,16 @@ export async function managementHandler24(request, response) {
 
 export async function managementHandler25(request, response) {
   const id = parseId(request.params.id);
+  const hospitalFilter = assignedHospitalFilter(request.user);
+  if (request.user.role === "hospital_admin" && !await Appointment.exists({ patient: id, ...hospitalFilter })) {
+    throw new AppError(404, "Patient was not found.");
+  }
   const patient = await Patient.findById(id).populate(patientPopulate);
   if (!patient) throw new AppError(404, "Patient was not found.");
+  const appointmentIds = await Appointment.distinct("_id", { patient: id, ...hospitalFilter });
   const [appointments, payments] = await Promise.all([
-    Appointment.find({ patient: id }).sort({ date: -1 }).limit(50).populate(appointmentPopulate),
-    Payment.find({ patient: id }).select("appointment amount currency status createdAt").sort({ createdAt: -1 }).limit(50),
+    Appointment.find({ patient: id, ...hospitalFilter }).sort({ date: -1 }).limit(50).populate(appointmentPopulate),
+    Payment.find({ patient: id, appointment: { $in: appointmentIds } }).select("appointment amount currency status createdAt").sort({ createdAt: -1 }).limit(50),
   ]);
   await writeAuditLog(request, "patient.profile_viewed", "Patient", id);
   return response.json({ patient, appointments, payments });
@@ -823,6 +954,10 @@ export async function managementHandler25(request, response) {
 
 export async function managementHandler26(request, response) {
   const id = parseId(request.params.id);
+  const hospitalFilter = assignedHospitalFilter(request.user);
+  if (request.user.role === "hospital_admin" && !await Appointment.exists({ patient: id, ...hospitalFilter })) {
+    throw new AppError(404, "Patient was not found.");
+  }
   const patient = await Patient.findById(id);
   if (!patient) throw new AppError(404, "Patient was not found.");
   const { name, email, phone, ...details } = request.body;
@@ -846,7 +981,14 @@ export async function managementHandler27(_request, response) {
 export async function managementHandler28(request, response) {
   const id = parseId(request.params.id);
   if (id.toString() === request.user._id.toString() && !request.body.isActive) throw new AppError(400, "You can’t deactivate your own administrator account.");
-  const user = await User.findByIdAndUpdate(id, { isActive: request.body.isActive }, { new: true }).select("name email role isActive");
+  const userFilter = {
+    _id: id,
+    ...(request.user.role === "hospital_admin" ? {
+      role: "receptionist",
+      hospital: assignedHospital(request.user),
+    } : {}),
+  };
+  const user = await User.findOneAndUpdate(userFilter, { $set: { isActive: request.body.isActive } }, { new: true }).select("name email role isActive");
   if (!user) throw new AppError(404, "User was not found.");
   if (user.role === "doctor") {
     const doctor = await Doctor.findOne({ user: user._id });
@@ -865,7 +1007,7 @@ export async function managementHandler28(request, response) {
 export async function managementHandler29(request, response) {
   const page = Math.max(Number(request.query.page) || 1, 1);
   const pageSize = Math.min(Math.max(Number(request.query.pageSize) || 25, 1), 100);
-  const filter = await buildAdminAppointmentFilter(request.query);
+  const filter = await buildAdminAppointmentFilter(request.query, request.user);
   const [appointments, total] = await Promise.all([
     Appointment.find(filter).sort({ date: -1, createdAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).populate(appointmentPopulate),
     Appointment.countDocuments(filter),
@@ -874,7 +1016,7 @@ export async function managementHandler29(request, response) {
 }
 
 export async function managementHandler30(request, response) {
-  const filter = await buildAdminAppointmentFilter(request.query);
+  const filter = await buildAdminAppointmentFilter(request.query, request.user);
   await writeAuditLog(request, "appointments.exported", "Appointment", undefined, {
     status: request.query.status || "",
     from: request.query.from || "",
@@ -905,7 +1047,11 @@ export async function managementHandler30(request, response) {
 
 export async function managementHandler31(request, response) {
   const id = parseId(request.params.id);
-  const appointment = await Appointment.findById(id);
+  if (request.user.role === "hospital_admin" && ["in-consultation", "completed"].includes(request.body.status)) {
+    throw new AppError(403, "Only the assigned doctor can start or complete a consultation.");
+  }
+  const appointmentFilter = { _id: id, ...assignedHospitalFilter(request.user) };
+  const appointment = await Appointment.findOne(appointmentFilter);
   if (!appointment) throw new AppError(404, "Appointment was not found.");
   if (!appointmentTransitions[appointment.status]?.includes(request.body.status)) {
     throw new AppError(409, `An appointment cannot move from ${appointment.status} to ${request.body.status}.`);
@@ -934,7 +1080,7 @@ export async function managementHandler31(request, response) {
     await claimQueueForConsultation(appointment.doctor, appointment.date, appointment._id);
   }
   const updated = await Appointment.findOneAndUpdate(
-    { _id: id, status: previousStatus },
+    { ...appointmentFilter, status: previousStatus },
     transitionUpdate(request.body.status, request.user._id, request.body.reason),
     { new: true, runValidators: true },
   );
@@ -955,7 +1101,8 @@ export async function managementHandler31(request, response) {
 
 export async function managementHandler32(request, response) {
   const id = parseId(request.params.id);
-  const appointment = await Appointment.findById(id);
+  const appointmentFilter = { _id: id, ...assignedHospitalFilter(request.user) };
+  const appointment = await Appointment.findOne(appointmentFilter);
   if (!appointment || !["pending", "confirmed"].includes(appointment.status)) throw new AppError(404, "An active appointment was not found.");
   const nextDate = new Date(`${request.body.date}T00:00:00.000Z`);
   const nextSlot = request.body.slot;
@@ -984,7 +1131,7 @@ export async function managementHandler32(request, response) {
   const oldDate = appointment.date;
   const oldSlot = appointment.slot;
   const updated = await Appointment.findOneAndUpdate(
-    { _id: appointment._id, status: appointment.status, date: oldDate, slot: oldSlot },
+    { ...appointmentFilter, status: appointment.status, date: oldDate, slot: oldSlot },
     {
       $set: {
         date: nextDate,
@@ -1022,9 +1169,7 @@ export async function managementHandler33(request, response) {
 }
 
 export async function managementHandler34(request, response) {
-  const id = parseId(request.params.id);
-  const doctor = await Doctor.findById(id);
-  if (!doctor) throw new AppError(404, "Doctor was not found.");
+  const doctor = await findManagedDoctor(request, request.params.id);
   doctor.image = await uploadDoctorImage(request.file, doctor._id.toString());
   await doctor.save();
   return response.json({ doctor });
@@ -1033,8 +1178,13 @@ export async function managementHandler34(request, response) {
 export async function managementHandler35(request, response) {
   const { email, password, ...details } = request.body;
   if (Boolean(email) !== Boolean(password)) return response.status(400).json({ message: "Provide both email and password to create a doctor sign-in." });
-  if (!await Hospital.exists({ _id: details.hospital, isActive: true })) throw new AppError(404, "An active hospital was not found.");
-  if (details.department && !await Department.exists({ _id: details.department, hospital: details.hospital, isActive: true })) throw new AppError(404, "An active department for this hospital was not found.");
+  const hospitalId = assignedHospital(request.user) || details.hospital;
+  if (request.user.role === "hospital_admin" && details.hospital !== hospitalId) {
+    throw new AppError(403, "You can only add doctors to your assigned hospital.");
+  }
+  details.hospital = hospitalId;
+  if (!await Hospital.exists({ _id: hospitalId, isActive: true })) throw new AppError(404, "An active hospital was not found.");
+  if (details.department && !await Department.exists({ _id: details.department, hospital: hospitalId, isActive: true })) throw new AppError(404, "An active department for this hospital was not found.");
   let user;
   if (email) {
     user = await User.create({ name: details.name, email: email.toLowerCase(), phone: details.phone, role: "doctor", passwordHash: await bcrypt.hash(password, 12) });
@@ -1049,8 +1199,7 @@ export async function managementHandler35(request, response) {
 }
 
 export async function managementHandler36(request, response) {
-  const doctor = await Doctor.findById(parseId(request.params.id));
-  if (!doctor) throw new AppError(404, "Doctor was not found.");
+  const doctor = await findManagedDoctor(request, request.params.id);
   if (request.body.status === "approved" && doctor.user && !await User.exists({ _id: doctor.user, isActive: true })) {
     throw new AppError(409, "Reactivate this doctor account before approving the registration.");
   }
@@ -1061,13 +1210,21 @@ export async function managementHandler36(request, response) {
 }
 
 export async function managementHandler37(request, response) {
-  const id = parseId(request.params.id);
-  const existing = await Doctor.findById(id);
-  if (!existing) throw new AppError(404, "Doctor was not found.");
+  const existing = await findManagedDoctor(request, request.params.id);
+  const id = existing._id;
+  const assignedId = assignedHospital(request.user);
+  if (assignedId && request.body.hospital && request.body.hospital !== assignedId) {
+    throw new AppError(403, "You can only assign doctors to your assigned hospital.");
+  }
   const hospitalId = request.body.hospital || existing.hospital;
   if (request.body.hospital && !await Hospital.exists({ _id: hospitalId, isActive: true })) throw new AppError(404, "An active hospital was not found.");
   if (request.body.department && !await Department.exists({ _id: request.body.department, hospital: hospitalId, isActive: true })) throw new AppError(404, "An active department for this hospital was not found.");
-  const doctor = await Doctor.findByIdAndUpdate(id, { $set: request.body }, { new: true, runValidators: true });
+  const doctor = await Doctor.findOneAndUpdate(
+    { _id: id, ...departmentHospitalFilter(request.user) },
+    { $set: request.body },
+    { new: true, runValidators: true },
+  );
+  if (!doctor) throw new AppError(404, "Doctor was not found.");
   if (doctor.user && typeof request.body.isActive === "boolean") {
     await User.updateOne({ _id: doctor.user }, { $set: { isActive: request.body.isActive } });
   }
@@ -1075,12 +1232,7 @@ export async function managementHandler37(request, response) {
 }
 
 export async function managementHandler42(request, response) {
-  const doctor = await Doctor.findById(parseId(request.params.id));
-  if (!doctor) throw new AppError(404, "Doctor was not found.");
-  const scope = departmentHospitalFilter(request.user);
-  if (scope.hospital && doctor.hospital?.toString() !== scope.hospital) {
-    throw new AppError(403, "You can only delete doctors at your assigned hospital.");
-  }
+  const doctor = await findManagedDoctor(request, request.params.id);
   const linkedAppointments = await Appointment.countDocuments({
     doctor: doctor._id,
     status: { $nin: ["cancelled", "rejected"] },
@@ -1094,4 +1246,31 @@ export async function managementHandler42(request, response) {
   await Doctor.deleteOne({ _id: doctor._id });
   await writeAuditLog(request, "doctor.deleted", "Doctor", doctor._id, { name: doctor.name });
   return response.json({ message: "Doctor deleted." });
+}
+
+export async function managementHandler45(request, response) {
+  const page = Math.max(Number(request.query.page) || 1, 1);
+  const pageSize = Math.min(Math.max(Number(request.query.pageSize) || 25, 1), 100);
+  const filter = {};
+  const action = String(request.query.action || "").trim();
+  if (action) filter.action = new RegExp(`^${escapeRegex(action.slice(0, 100))}$`, "i");
+  const [entries, total] = await Promise.all([
+    AuditLog.find(filter).populate("actor", "name email role").sort({ createdAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
+    AuditLog.countDocuments(filter),
+  ]);
+  return response.json({
+    logs: entries.map((entry) => ({
+      id: entry._id,
+      actor: entry.actor ? { name: entry.actor.name, email: entry.actor.email, role: entry.actor.role } : null,
+      action: entry.action,
+      resourceType: entry.resourceType,
+      resourceId: entry.resourceId,
+      metadata: entry.metadata,
+      createdAt: entry.createdAt,
+    })),
+    page,
+    pageSize,
+    total,
+    totalPages: Math.ceil(total / pageSize),
+  });
 }

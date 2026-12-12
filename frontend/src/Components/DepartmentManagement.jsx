@@ -18,13 +18,13 @@ function sortedDepartments(items) {
   return [...items].sort((first, second) => first.name.localeCompare(second.name));
 }
 
-export default function DepartmentManagement({ user, hospitals, departments, doctors, setDepartments, onRefresh }) {
+export default function DepartmentManagement({ user, hospitals, departments, doctors, setDepartments, onRefresh, initialHospitalFilter = "" }) {
   const [form, setForm] = useState(emptyDepartment);
   const [editingId, setEditingId] = useState("");
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState("");
   const [search, setSearch] = useState("");
-  const [hospitalFilter, setHospitalFilter] = useState("");
+  const [hospitalFilter, setHospitalFilter] = useState(initialHospitalFilter);
   const [statusFilter, setStatusFilter] = useState("all");
   const [doctorSearch, setDoctorSearch] = useState("");
   const [saving, setSaving] = useState(false);
@@ -38,6 +38,10 @@ export default function DepartmentManagement({ user, hospitals, departments, doc
     setImagePreview(previewUrl);
     return () => URL.revokeObjectURL(previewUrl);
   }, [imageFile]);
+
+  useEffect(() => {
+    setHospitalFilter(initialHospitalFilter);
+  }, [initialHospitalFilter]);
 
   const editingDepartment = departments.find((department) => department._id === editingId);
   const userHospitalId = hospitalIdOf(user?.hospital);

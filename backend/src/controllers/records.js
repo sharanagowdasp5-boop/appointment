@@ -192,6 +192,9 @@ export async function recordsHandler3(request, response) {
     await logRecordAccess(request, "uploaded", { patient: request.patient._id, record: record._id });
     return response.status(201).json({ record: { id: record._id, recordType: record.recordType, category: record.category, title: record.title, recordDate: record.recordDate, createdAt: record.createdAt } });
   }
+  if (request.user.role !== "doctor") {
+    throw new AppError(403, "Only the assigned doctor can add clinical records for an appointment.");
+  }
   if (!appointmentId) throw new AppError(400, "Select a completed appointment for this clinical record.");
   const appointment = await Appointment.findOne({ _id: appointmentId, status: "completed" });
   if (!appointment) throw new AppError(404, "A completed appointment was not found.");

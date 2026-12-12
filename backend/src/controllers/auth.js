@@ -4,17 +4,42 @@ import { Doctor, Patient, ReceptionistAttendance, User } from "../models/index.j
 import { AppError, asyncHandler, requireAuth, validate } from "../middleware/index.js";
 import { receiveDoctorImage, uploadDoctorImage } from "../services/doctor-images.js";
 
+const canonicalRoles = Object.freeze({
+  patient: "patient",
+  doctor: "doctor",
+  receptionist: "receptionist",
+  hospital_admin: "hospital_admin",
+  hospitaladmin: "hospital_admin",
+  super_admin: "super_admin",
+  superadmin: "super_admin",
+  staff_admin: "super_admin",
+  staffadmin: "super_admin",
+  admin: "super_admin",
+});
 const PORTAL_ACCOUNT_ROLES = Object.freeze({
   patient: ["patient"],
   doctor: ["doctor"],
   receptionist: ["receptionist"],
-  hospital_admin: ["staff_admin", "admin", "hospital_admin"],
+  hospital_admin: ["hospital_admin"],
+  super_admin: ["super_admin"],
+});
+const ROLE_LABELS = Object.freeze({
+  patient: "Patient",
+  doctor: "Doctor",
+  receptionist: "Receptionist",
+  hospital_admin: "Hospital Admin",
+  super_admin: "Super Admin",
 });
 const ADMIN_ROLES = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"];
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
+export function normalizeUserRole(role) {
+  const key = String(role || "").normalize("NFKC").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return canonicalRoles[key] || null;
+}
 export function isAccountAllowedForPortal(role, portalRole) {
-  return PORTAL_ACCOUNT_ROLES[portalRole]?.includes(role) || false;
+  const canonicalRole = normalizeUserRole(role);
+  return Boolean(canonicalRole && PORTAL_ACCOUNT_ROLES[portalRole]?.includes(canonicalRole));
 }
 function issueToken(user) {
   const expiresIn = ADMIN_ROLES.includes(user.role)
@@ -27,7 +52,8 @@ function issueToken(user) {
   );
 }
 function publicUser(user) {
-  return { id: user._id, name: user.name, email: user.email, phone: user.phone || "", role: user.role };
+  const hospitalId = user.hospital?._id?.toString?.() || user.hospital?.toString?.() || null;
+  return { id: user._id, name: user.name, email: user.email, phone: user.phone || "", role: normalizeUserRole(user.role), hospitalId };
 }
 
 export async function authCurrentUser(request, response) {
@@ -89,9 +115,15 @@ export async function authHandler2(request, response) {
     await user.save();
     throw new AppError(401, "Email or password is incorrect.");
   }
-  if (request.body.portalRole && !isAccountAllowedForPortal(user.role, request.body.portalRole)) {
-    throw new AppError(403, "This account cannot access the selected login portal.");
+  const role = normalizeUserRole(user.role);
+  if (!role) throw new AppError(403, "This account has no recognized role. Contact an administrator.");
+  if (["hospital_admin", "receptionist"].includes(role) && !user.hospital) {
+    throw new AppError(403, `Your ${ROLE_LABELS[role]} account is not assigned to a hospital. Contact a system administrator.`);
   }
+  if (request.body.portalRole && !isAccountAllowedForPortal(role, request.body.portalRole)) {
+    throw new AppError(403, `This account is registered as ${ROLE_LABELS[role]}. Select the matching portal.`);
+  }
+  user.role = role;
   user.failedLoginAttempts = 0;
   user.lockedUntil = null;
   const signedInAt = new Date();

@@ -1,7 +1,14 @@
 import { Ambulance, AuditLog, EmergencyRequest, Hospital } from "../models/index.js";
 import { AppError, asyncHandler, authorize, objectId, requireAuth, validate } from "../middleware/index.js";
 import { canTransitionEmergencyStatus } from "../services/emergency-workflow.js";
+import { assignedHospitalId } from "../helpers/role-access.js";
 
+function scopedHospitalFilter(user) {
+  if (!["hospital_admin", "receptionist"].includes(user.role)) return {};
+  const hospitalId = assignedHospitalId(user);
+  if (!hospitalId) throw new AppError(403, "Ask an administrator to assign your account to a hospital.");
+  return { hospital: hospitalId };
+}
 
 
 export async function emergencyHandler1(request, response) {
@@ -29,11 +36,15 @@ export async function emergencyHandler2(request, response) {
     phone: request.body.phone,
     note: request.body.note,
   });
-  response.app.locals.io?.to("staff").emit("emergency:new", {
+  const event = {
     id: requestRecord._id,
     type: requestRecord.type,
     status: requestRecord.status,
-  });
+  };
+  response.app.locals.io?.to("staff").emit("emergency:new", event);
+  if (requestRecord.hospital) {
+    response.app.locals.io?.to(`hospital:${requestRecord.hospital.toString()}`).emit("emergency:new", event);
+  }
   return response.status(201).json({ emergencyRequest: requestRecord });
 }
 
@@ -42,9 +53,10 @@ export async function emergencyHandler3(request, response) {
   return response.json({ requests });
 }
 
-export async function emergencyHandler4(_request, response) {
+export async function emergencyHandler4(request, response) {
+  const filter = scopedHospitalFilter(request.user);
   return response.json({
-    requests: await EmergencyRequest.find()
+    requests: await EmergencyRequest.find(filter)
       .sort({ createdAt: -1 })
       .limit(100)
       .populate("requester", "name phone")
@@ -53,14 +65,15 @@ export async function emergencyHandler4(_request, response) {
 }
 
 export async function emergencyHandler5(request, response) {
-  const existingRequest = await EmergencyRequest.findById(request.params.id).select("status");
+  const filter = { _id: request.params.id, ...scopedHospitalFilter(request.user) };
+  const existingRequest = await EmergencyRequest.findOne(filter).select("status");
   if (!existingRequest) throw new AppError(404, "Emergency request was not found.");
   if (!canTransitionEmergencyStatus(existingRequest.status, request.body.status)) {
     throw new AppError(409, `An emergency request cannot move from ${existingRequest.status} to ${request.body.status}.`);
   }
   const previousStatus = existingRequest.status;
   const emergencyRequest = await EmergencyRequest.findOneAndUpdate(
-    { _id: request.params.id, status: previousStatus },
+    { ...filter, status: previousStatus },
     { $set: { status: request.body.status } },
     { new: true },
   );
@@ -74,10 +87,16 @@ export async function emergencyHandler5(request, response) {
   });
   response.app.locals.io?.to(emergencyRequest.requester.toString()).emit("emergency:update", { id: emergencyRequest._id, status: emergencyRequest.status });
   response.app.locals.io?.to("staff").emit("emergency:update", { id: emergencyRequest._id, status: emergencyRequest.status });
+  if (emergencyRequest.hospital) {
+    response.app.locals.io?.to(`hospital:${emergencyRequest.hospital.toString()}`).emit("emergency:update", { id: emergencyRequest._id, status: emergencyRequest.status });
+  }
   return response.json({ emergencyRequest });
 }
 
 export async function emergencyHandler6(request, response) {
-  const ambulances = await Ambulance.find({ status: { $in: ["available", "en-route", "requested"] } }).populate("hospital", "name address");
+  const ambulances = await Ambulance.find({
+    status: { $in: ["available", "en-route", "requested"] },
+    ...scopedHospitalFilter(request.user),
+  }).populate("hospital", "name address");
   return response.json({ ambulances });
 }

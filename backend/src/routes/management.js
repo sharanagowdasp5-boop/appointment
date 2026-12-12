@@ -1,10 +1,11 @@
 import { Router } from "express";
-import { asyncHandler, authorize, requireAuth, validate } from "../middleware/index.js";
+import { AppError, asyncHandler, authorize, requireAuth, validate } from "../middleware/index.js";
+import { canAccessAdminRoute } from "../helpers/role-access.js";
 import { doctorsRouter, hospitalsRouter } from "./doctors.js";
 import { receiveDepartmentImage, receiveDoctorImage, receiveHospitalImage } from "../services/doctor-images.js";
 import { buildBedAvailabilitySnapshot } from "../services/bed-availability.js";
-import { managementHandler1, managementHandler2, managementHandler3, managementHandler4, managementHandler5, managementHandler6, managementHandler7, managementHandler8, managementHandler9, managementHandler10, managementHandler11, managementHandler12, managementHandler13, managementHandler14, managementHandler15, managementHandler16, managementHandler17, managementHandler18, managementHandler19, managementHandler20, managementHandler21, managementHandler22, managementHandler23, managementHandler24, managementHandler25, managementHandler26, managementHandler27, managementHandler28, managementHandler29, managementHandler30, managementHandler31, managementHandler32, managementHandler33, managementHandler34, managementHandler35, managementHandler36, managementHandler37, managementHandler38, managementHandler39, managementHandler40, managementHandler41, managementHandler42 } from "../controllers/management.js";
-import { createPatientSchema, hospitalAddressSchema, hospitalLocationSchema, managementRequestSchema1, managementRequestSchema2, managementRequestSchema3, managementRequestSchema4, managementRequestSchema5, managementRequestSchema6, managementRequestSchema7, managementRequestSchema8, managementRequestSchema9, managementRequestSchema10, managementRequestSchema11, managementRequestSchema12, managementRequestSchema13, managementRequestSchema14, managementRequestSchema15, patientAddressSchema, patientDetailsSchema, socialLinksSchema, socialUrlSchema, timeZoneSchema, updatePatientSchema } from "../validators/management.js";
+import { managementHandler1, managementHandler2, managementHandler3, managementHandler4, managementHandler5, managementHandler6, managementHandler7, managementHandler8, managementHandler9, managementHandler10, managementHandler11, managementHandler12, managementHandler13, managementHandler14, managementHandler15, managementHandler16, managementHandler17, managementHandler18, managementHandler19, managementHandler20, managementHandler21, managementHandler22, managementHandler23, managementHandler24, managementHandler25, managementHandler26, managementHandler27, managementHandler28, managementHandler29, managementHandler30, managementHandler31, managementHandler32, managementHandler33, managementHandler34, managementHandler35, managementHandler36, managementHandler37, managementHandler38, managementHandler39, managementHandler40, managementHandler41, managementHandler42, managementHandler43, managementHandler44, managementHandler45 } from "../controllers/management.js";
+import { createPatientSchema, hospitalAddressSchema, hospitalListQuerySchema, hospitalLocationSchema, managementRequestSchema1, managementRequestSchema2, managementRequestSchema3, managementRequestSchema4, managementRequestSchema5, managementRequestSchema6, managementRequestSchema7, managementRequestSchema8, managementRequestSchema9, managementRequestSchema10, managementRequestSchema11, managementRequestSchema12, managementRequestSchema13, managementRequestSchema14, managementRequestSchema15, patientAddressSchema, patientDetailsSchema, socialLinksSchema, socialUrlSchema, timeZoneSchema, updatePatientSchema } from "../validators/management.js";
 import { bedInventoryInputSchema } from "../validators/bed-availability.js";
 
 export const departmentRouter = Router();
@@ -16,11 +17,10 @@ specializationRouter.get("/", asyncHandler(managementHandler2));
 export const adminRouter = Router();
 adminRouter.use(requireAuth);
 adminRouter.use((request, response, next) => {
-  const receptionistCashCollection = request.user?.role === "receptionist"
-    && request.method === "PATCH"
-    && /^\/payments\/[a-f\d]{24}\/cash-collected$/i.test(request.path);
-  if (receptionistCashCollection) return next();
-  return authorize("staff_admin", "admin", "super_admin", "hospital_admin")(request, response, next);
+  if (!canAccessAdminRoute(request.user, request.method, request.path)) {
+    return next(new AppError(403, "You don’t have permission to access this admin feature."));
+  }
+  return next();
 });
 
 adminRouter.get("/queues/live", asyncHandler(managementHandler3));
@@ -31,7 +31,7 @@ adminRouter.patch("/payments/:id/cash-collected", authorize("receptionist", "sta
 
 adminRouter.get("/medical-records/overview", authorize("staff_admin", "admin", "super_admin", "hospital_admin"), asyncHandler(managementHandler6));
 
-adminRouter.get("/hospitals", asyncHandler(managementHandler7));
+adminRouter.get("/hospitals", validate(hospitalListQuerySchema, "query"), asyncHandler(managementHandler7));
 
 adminRouter.get("/departments", asyncHandler(managementHandler38));
 
@@ -43,11 +43,15 @@ adminRouter.post("/specializations", validate(managementRequestSchema1), asyncHa
 
 adminRouter.patch("/specializations/:id", validate(managementRequestSchema2), asyncHandler(managementHandler11));
 
-adminRouter.post("/hospitals", validate(managementRequestSchema3), asyncHandler(managementHandler12));
+adminRouter.post("/hospitals", authorize("staff_admin", "admin", "super_admin"), validate(managementRequestSchema3), asyncHandler(managementHandler12));
 
 adminRouter.patch("/hospitals/:id", validate(managementRequestSchema4), asyncHandler(managementHandler13));
 
 adminRouter.post("/hospitals/:id/image", receiveHospitalImage, asyncHandler(managementHandler39));
+
+adminRouter.post("/hospitals/:id/gallery", receiveHospitalImage, asyncHandler(managementHandler43));
+
+adminRouter.delete("/hospitals/:id", authorize("staff_admin", "admin", "super_admin"), asyncHandler(managementHandler44));
 
 adminRouter.patch("/hospitals/:id/beds", validate(bedInventoryInputSchema), asyncHandler(managementHandler14));
 
@@ -62,6 +66,8 @@ adminRouter.delete("/departments/:id", asyncHandler(managementHandler41));
 adminRouter.get("/analytics", asyncHandler(managementHandler17));
 
 adminRouter.get("/users", asyncHandler(managementHandler18));
+
+adminRouter.get("/audit-logs", asyncHandler(managementHandler45));
 
 adminRouter.post("/receptionists", validate(managementRequestSchema7), asyncHandler(managementHandler19));
 

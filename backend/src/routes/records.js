@@ -37,7 +37,7 @@ router.get("/share-options", authorize("patient"), asyncHandler(recordsHandler2)
 
 
 
-router.post("/", authorize("patient", "doctor", "staff_admin", "admin", "super_admin", "hospital_admin"), validate(createRecordSchema), asyncHandler(recordsHandler3));
+router.post("/", authorize("patient", "doctor"), validate(createRecordSchema), asyncHandler(recordsHandler3));
 
 router.patch("/:id/share", authorize("patient"), validate(recordsRequestSchema1), asyncHandler(recordsHandler4));
 

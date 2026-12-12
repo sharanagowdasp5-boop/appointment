@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { errorHandler, validate } from "../src/middleware/index.js";
+import { AppError, errorHandler, validate } from "../src/middleware/index.js";
 
 function invokeErrorHandler(error, nodeEnv) {
   const previousNodeEnv = process.env.NODE_ENV;
@@ -43,6 +43,15 @@ test("production errors keep internal details out of the response", () => {
   const result = invokeErrorHandler(new Error("Sensitive internal detail"), "production");
   assert.equal(result.statusCode, 500);
   assert.deepEqual(result.body, { message: "An unexpected error occurred. Please try again." });
+});
+
+test("production can expose explicitly safe upstream-service errors", () => {
+  const result = invokeErrorHandler(
+    new AppError(503, "The AI assistant credentials are invalid or not authorized.", undefined, { expose: true }),
+    "production",
+  );
+  assert.equal(result.statusCode, 503);
+  assert.deepEqual(result.body, { message: "The AI assistant credentials are invalid or not authorized." });
 });
 
 test("query validation stores parsed values without mutating Express request.query", () => {

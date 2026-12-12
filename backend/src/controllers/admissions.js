@@ -166,10 +166,61 @@ function publicHospital(hospital, availability, rooms) {
   return item;
 }
 
+async function availableDoctorsForHospitals(hospitalIds) {
+  if (!hospitalIds.length) return [];
+  const doctors = await Doctor.find({
+    hospital: { $in: hospitalIds },
+    isActive: true,
+    approvalStatus: "approved",
+  })
+    .select("name speciality image degree experience hospital")
+    .populate("hospital", "timeZone")
+    .sort({ name: 1 })
+    .lean();
+  if (!doctors.length) return [];
+
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const scheduleEnd = new Date(today);
+  scheduleEnd.setUTCDate(scheduleEnd.getUTCDate() + 31);
+  const scheduleStart = new Date(today);
+  scheduleStart.setUTCDate(scheduleStart.getUTCDate() - 1);
+  const schedules = await DoctorAvailability.find({
+    doctor: { $in: doctors.map(({ _id }) => _id) },
+    date: { $gte: scheduleStart, $lte: scheduleEnd },
+    isBlocked: false,
+    "slots.isBooked": false,
+  }).select("doctor date slots.startAt slots.isBooked").sort({ date: 1 }).lean();
+  const doctorsById = new Map(doctors.map((doctor) => [doctor._id.toString(), doctor]));
+  const schedulesByDoctor = new Map();
+  for (const schedule of schedules) {
+    const doctor = doctorsById.get(schedule.doctor.toString());
+    if (!doctor) continue;
+    const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
+    if (schedule.date.toISOString().slice(0, 10) < hospitalClock(timeZone).date) continue;
+    const openSlots = schedule.slots
+      .filter((slot) => !slot.isBooked && !isPastSlot(schedule.date, slot.startAt, timeZone))
+      .map((slot) => ({ date: schedule.date, startAt: slot.startAt }));
+    schedulesByDoctor.set(doctor._id.toString(), [
+      ...(schedulesByDoctor.get(doctor._id.toString()) || []),
+      ...openSlots,
+    ]);
+  }
+  return doctors.flatMap((doctor) => {
+    const upcomingAvailability = schedulesByDoctor.get(doctor._id.toString()) || [];
+    if (!upcomingAvailability.length) return [];
+    return [{
+      ...doctor,
+      upcomingAvailability: upcomingAvailability.slice(0, 5),
+    }];
+  });
+}
+
 export async function listPatientHospitals(request, response) {
-  const { q, city, type } = request.validatedQuery;
-  const filter = { isActive: true };
+  const { q, city, specialty, ownership, type, page: pageNumber, pageSize: requestedPageSize, sortOrder } = request.validatedQuery;
+  const filter = { isActive: true, contactDetailsVerified: true };
   if (type) filter.hospitalType = type;
+  if (ownership) filter.ownership = ownership;
   if (q) {
     filter.$or = [
       { name: regex(q) },
@@ -178,65 +229,83 @@ export async function listPatientHospitals(request, response) {
     ];
   }
   if (city) filter["address.city"] = regex(city);
-  const hospitals = await Hospital.find(filter).sort({ name: 1 }).lean();
+  if (specialty) {
+    const expression = regex(specialty);
+    const [departmentHospitals, doctorHospitals] = await Promise.all([
+      Department.distinct("hospital", {
+        isActive: true,
+        $or: [{ name: expression }, { specialties: expression }],
+      }),
+      Doctor.distinct("hospital", {
+        isActive: true,
+        approvalStatus: "approved",
+        $or: [{ speciality: expression }, { specialties: expression }],
+      }),
+    ]);
+    filter._id = { $in: [...new Set([...departmentHospitals, ...doctorHospitals].map(String))] };
+  }
+  const paginated = pageNumber !== undefined || requestedPageSize !== undefined;
+  const page = pageNumber || 1;
+  const pageSize = requestedPageSize || 20;
+  const sortDirection = sortOrder === "desc" ? -1 : 1;
+  let hospitalQuery = Hospital.find(filter).sort({ name: sortDirection, _id: 1 });
+  if (paginated) hospitalQuery = hospitalQuery.skip((page - 1) * pageSize).limit(pageSize);
+  const [hospitals, total] = await Promise.all([
+    hospitalQuery.lean(),
+    paginated ? Hospital.countDocuments(filter) : Promise.resolve(null),
+  ]);
   const ids = hospitals.map(({ _id }) => _id);
-  const [availability, rooms] = await Promise.all([hospitalAvailability(ids), roomAvailability(ids)]);
-  return response.json({
+  const [availability, rooms, departments, doctors] = await Promise.all([
+    hospitalAvailability(ids),
+    roomAvailability(ids),
+    Department.find({ hospital: { $in: ids }, isActive: true })
+      .select("name specialties hospital")
+      .sort({ name: 1 })
+      .lean(),
+    availableDoctorsForHospitals(ids),
+  ]);
+  const departmentsByHospital = new Map();
+  for (const department of departments) {
+    const key = department.hospital.toString();
+    departmentsByHospital.set(key, [...(departmentsByHospital.get(key) || []), department]);
+  }
+  const doctorsByHospital = new Map();
+  for (const doctor of doctors) {
+    const key = doctor.hospital?._id?.toString() || doctor.hospital?.toString();
+    if (!key) continue;
+    doctorsByHospital.set(key, [...(doctorsByHospital.get(key) || []), doctor]);
+  }
+  const result = {
     generatedAt: new Date().toISOString(),
-    hospitals: hospitals.map((hospital) => publicHospital(hospital, availability, rooms)),
-  });
+    hospitals: hospitals.map((hospital) => {
+      const item = publicHospital(hospital, availability, rooms);
+      item.departments = departmentsByHospital.get(hospital._id.toString()) || [];
+      item.availableDoctors = (doctorsByHospital.get(hospital._id.toString()) || []).slice(0, 6);
+      return item;
+    }),
+  };
+  if (paginated) {
+    result.page = page;
+    result.pageSize = pageSize;
+    result.total = total;
+    result.totalPages = Math.ceil(total / pageSize);
+  }
+  return response.json(result);
 }
 
 export async function getPatientHospital(request, response) {
   const id = parseId(request.params.id);
-  const hospital = await Hospital.findOne({ _id: id, isActive: true }).lean();
+  const hospital = await Hospital.findOne({ _id: id, isActive: true, contactDetailsVerified: true }).lean();
   if (!hospital) throw new AppError(404, "Hospital was not found.");
   const [availability, rooms, departments, doctors] = await Promise.all([
     hospitalAvailability([hospital._id]),
     roomAvailability([hospital._id]),
     Department.find({ hospital: hospital._id, isActive: true }).select("name description image specialties").sort({ name: 1 }).lean(),
-    Doctor.find({ hospital: hospital._id, isActive: true, approvalStatus: "approved" })
-      .select("name speciality image degree experience availability")
-      .populate("hospital", "timeZone")
-      .sort({ name: 1 })
-      .lean(),
+    availableDoctorsForHospitals([hospital._id]),
   ]);
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  const scheduleEnd = new Date(today);
-  scheduleEnd.setUTCDate(scheduleEnd.getUTCDate() + 31);
-  const scheduleStart = new Date(today);
-  scheduleStart.setUTCDate(scheduleStart.getUTCDate() - 1);
-  const schedules = doctors.length
-    ? await DoctorAvailability.find({
-      doctor: { $in: doctors.map(({ _id }) => _id) },
-      date: { $gte: scheduleStart, $lte: scheduleEnd },
-      isBlocked: false,
-      "slots.isBooked": false,
-    }).select("doctor date slots.startAt slots.isBooked").sort({ date: 1 }).lean()
-    : [];
-  const doctorById = new Map(doctors.map((doctor) => [doctor._id.toString(), doctor]));
-  const schedulesByDoctor = new Map();
-  for (const schedule of schedules) {
-    const key = schedule.doctor.toString();
-    const doctor = doctorById.get(key);
-    if (!doctor) continue;
-    const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
-    if (schedule.date.toISOString().slice(0, 10) < hospitalClock(timeZone).date) continue;
-    const openSlots = schedule.slots
-      .filter((slot) => !slot.isBooked && !isPastSlot(schedule.date, slot.startAt, timeZone))
-      .map((slot) => ({ date: schedule.date, startAt: slot.startAt }));
-    schedulesByDoctor.set(key, [...(schedulesByDoctor.get(key) || []), ...openSlots]);
-  }
   const value = publicHospital(hospital, availability, rooms);
   value.departments = departments;
-  value.doctors = doctors.map((doctor) => {
-    const { availability: _availability, ...publicDetails } = doctor;
-    return {
-      ...publicDetails,
-      upcomingAvailability: schedulesByDoctor.get(doctor._id.toString()) || [],
-    };
-  });
+  value.doctors = doctors;
   return response.json({ hospital: value });
 }
 

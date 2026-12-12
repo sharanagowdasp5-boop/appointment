@@ -128,6 +128,33 @@ test("administrators cannot query decrypted patient record contents", async (con
   }
 });
 
+test("administrators cannot create clinical records for completed appointments", async (context) => {
+  restoreEnvironment(context, ["JWT_SECRET"]);
+  process.env.JWT_SECRET = "medical-record-admin-create-denial-test";
+  context.mock.method(User, "findById", async (id) => ({ _id: id, role: "hospital_admin", isActive: true }));
+  const appointmentLookup = context.mock.method(Appointment, "findOne", async () => ({ _id: "507f1f77bcf86cd799439036" }));
+  const recordCreate = context.mock.method(MedicalRecord, "create", async () => ({}));
+  const { server, url } = await startServer(testApp(medicalRecordsRouter, "/api/medical-records"), "/api/medical-records");
+  try {
+    const token = jwt.sign({ sub: "507f1f77bcf86cd799439037" }, process.env.JWT_SECRET);
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        appointmentId: "507f1f77bcf86cd799439038",
+        recordType: "note",
+        title: "Clinical note",
+        content: "Sensitive text",
+      }),
+    });
+    assert.equal(response.status, 403);
+    assert.equal(appointmentLookup.mock.callCount(), 0);
+    assert.equal(recordCreate.mock.callCount(), 0);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test("assigned doctors see only their own records and files shared by the patient", async (context) => {
   restoreEnvironment(context, ["JWT_SECRET"]);
   process.env.JWT_SECRET = "medical-record-doctor-scope-test";

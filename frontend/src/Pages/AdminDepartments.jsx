@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useApp } from "../contexts/AppContext";
 import DepartmentManagement from "../Components/DepartmentManagement";
 
 export default function AdminDepartments() {
   const { user } = useApp();
+  const [searchParams] = useSearchParams();
+  const initialHospitalFilter = searchParams.get("hospitalId") || "";
   const [hospitals, setHospitals] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [doctors, setDoctors] = useState([]);
@@ -44,6 +47,7 @@ export default function AdminDepartments() {
         doctors={doctors}
         setDepartments={setDepartments}
         onRefresh={refresh}
+        initialHospitalFilter={initialHospitalFilter}
       />
     </div>
   );

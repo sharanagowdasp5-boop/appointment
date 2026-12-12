@@ -31,28 +31,55 @@ const iconPaths = {
   close: <><path d="m6 6 12 12M18 6 6 18" /></>,
 };
 
-const adminSidebarLinks = [
-  { to: "/admin/dashboard", label: "Dashboard", icon: "dashboard" },
-  { to: "/admin/doctors", label: "Doctors", icon: "doctors" },
-  { to: "/admin/staff", label: "Staff Management", icon: "patients" },
-  { to: "/admin/patients", label: "Patients", icon: "patients" },
-  { to: "/admin/departments", label: "Departments", icon: "hospital" },
-  { to: "/admin/appointments", label: "Appointments", icon: "appointments" },
-  { to: "/admin/schedules", label: "Doctor Schedules", icon: "calendar" },
-  { to: "/admin/queue", label: "Live Queue", icon: "calendar" },
-  { to: "/admin/beds", label: "Bed Management", icon: "beds" },
-  { to: "/admin/rooms", label: "Room Management", icon: "hospital" },
-  { to: "/admin/admissions", label: "Admission Requests", icon: "patients" },
-  { to: "/admin/emergency", label: "Emergency Management", icon: "emergency", emergency: true },
-  { to: "/admin/ambulance", label: "Ambulance", icon: "nearby", emergency: true },
-  { to: "/admin/pharmacy", label: "Pharmacy", icon: "records" },
-  { to: "/admin/laboratory", label: "Laboratory", icon: "records" },
-  { to: "/admin/billing", label: "Billing", icon: "payments" },
-  { to: "/admin/payments", label: "Payments", icon: "payments" },
-  { to: "/admin/reports", label: "Reports", icon: "analytics" },
-  { to: "/admin/audit", label: "Audit Logs", icon: "records" },
-  { to: "/admin/notifications", label: "Notifications", icon: "notifications" },
-  { to: "/admin/settings", label: "Settings", icon: "settings" },
+const platformAdminNavigationGroups = [
+  { label: "Overview", links: [{ to: "/admin/dashboard", label: "Platform dashboard", icon: "dashboard", end: true }] },
+  { label: "Care network", links: [
+    { to: "/admin/hospitals", label: "Hospitals", icon: "hospital" },
+    { to: "/admin/departments", label: "Departments", icon: "hospital" },
+    { to: "/admin/doctors", label: "Doctor directory", icon: "doctors" },
+    { to: "/admin/staff", label: "Admins & receptionists", icon: "patients" },
+    { to: "/admin/patients", label: "Patients", icon: "patients" },
+  ] },
+  { label: "Operations", links: [
+    { to: "/admin/appointments", label: "All appointments", icon: "appointments" },
+    { to: "/admin/schedules", label: "Doctor schedules", icon: "calendar" },
+    { to: "/admin/queue", label: "Live queues", icon: "calendar" },
+    { to: "/admin/beds", label: "Bed management", icon: "beds" },
+    { to: "/admin/rooms", label: "Room management", icon: "hospital" },
+    { to: "/admin/admissions", label: "Admissions", icon: "records" },
+    { to: "/admin/emergency", label: "Emergency requests", icon: "emergency", emergency: true },
+  ] },
+  { label: "Platform", links: [
+    { to: "/admin/payments", label: "Payments", icon: "payments" },
+    { to: "/admin/reports", label: "Reports", icon: "analytics" },
+    { to: "/admin/audit", label: "Audit logs", icon: "records" },
+    { to: "/admin/roles", label: "Roles & permissions", icon: "settings" },
+    { to: "/admin/notifications", label: "Notifications", icon: "notifications" },
+    { to: "/admin/settings", label: "Platform settings", icon: "settings" },
+  ] },
+];
+
+const hospitalAdminNavigationGroups = [
+  { label: "Workspace", links: [{ to: "/hospital-admin/dashboard", label: "Hospital dashboard", icon: "dashboard", end: true }] },
+  { label: "Manage hospital", links: [
+    { to: "/admin/hospitals", label: "Hospital profile", icon: "hospital" },
+    { to: "/admin/departments", label: "Departments", icon: "hospital" },
+    { to: "/admin/doctors", label: "Doctors", icon: "doctors" },
+    { to: "/admin/schedules", label: "Doctor schedules", icon: "calendar" },
+    { to: "/admin/staff", label: "Reception team", icon: "patients" },
+    { to: "/admin/patients", label: "Patients", icon: "patients" },
+  ] },
+  { label: "Daily operations", links: [
+    { to: "/admin/appointments", label: "Appointments", icon: "appointments" },
+    { to: "/admin/queue", label: "Live queue", icon: "calendar" },
+    { to: "/admin/beds", label: "Beds", icon: "beds" },
+    { to: "/admin/rooms", label: "Rooms", icon: "hospital" },
+    { to: "/admin/admissions", label: "Admission requests", icon: "records" },
+    { to: "/admin/payments", label: "Payments", icon: "payments" },
+    { to: "/admin/reports", label: "Hospital reports", icon: "analytics" },
+    { to: "/admin/emergency", label: "Emergency requests", icon: "emergency", emergency: true },
+    { to: "/admin/notifications", label: "Notifications", icon: "notifications" },
+  ] },
 ];
 
 const receptionistSidebarLinks = [
@@ -160,9 +187,31 @@ function NavigationLink({ item, mobile = false, onNavigate }) {
   return <NavLink to={item.to} end={item.end} onClick={onClick} className={({ isActive }) => className(isActive)}>{content}</NavLink>;
 }
 
+function handleAdminNavigationWheel(event) {
+  const navigation = event.currentTarget;
+  if (navigation.scrollWidth <= navigation.clientWidth) return;
+
+  const delta = event.shiftKey
+    ? event.deltaY || event.deltaX
+    : event.deltaX || event.deltaY;
+  if (!delta) return;
+
+  const multiplier = event.deltaMode === 1
+    ? 16
+    : event.deltaMode === 2
+      ? navigation.clientWidth
+      : 1;
+  navigation.scrollLeft += delta * multiplier;
+  if (event.shiftKey || !event.deltaX) event.preventDefault();
+}
+
 export default function Navbar({
   adminSidebarOpen = false,
+  adminSidebarToggleRef,
+  onToggleAdminSidebar,
   onCloseAdminSidebar,
+  responsiveSidebarOpen = false,
+  onCloseResponsiveSidebar,
 }) {
   const { user, signOut } = useApp();
   const navigate = useNavigate();
@@ -172,13 +221,16 @@ export default function Navbar({
   const [adminSearch, setAdminSearch] = useState("");
   const isReceptionist = user?.role === "receptionist";
   const isAdmin = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
+  const isHospitalAdmin = user?.role === "hospital_admin";
+  const adminNavigationGroups = isHospitalAdmin ? hospitalAdminNavigationGroups : platformAdminNavigationGroups;
+  const adminSidebarLinks = adminNavigationGroups.flatMap((group) => group.links);
   const isDoctor = user?.role === "doctor";
   const isDoctorDashboard = isDoctor && location.pathname === "/dashboard";
   const isPatient = user?.role === "patient";
   const portal = isReceptionist
     ? { variant: "admin", label: "Reception desk" }
     : isAdmin
-      ? { variant: "admin", label: "Admin portal" }
+      ? { variant: "admin", label: isHospitalAdmin ? "Hospital admin" : "Super Admin" }
     : isDoctor
       ? { variant: "doctor", label: "Doctor portal" }
       : user
@@ -192,7 +244,7 @@ export default function Navbar({
   const dashboardLink = isReceptionist
     ? { to: "/reception", label: "Reception desk", mobileLabel: "Dashboard", icon: "dashboard", end: true }
     : isAdmin
-      ? { to: "/admin", label: "Admin dashboard", mobileLabel: "Dashboard", icon: "dashboard" }
+      ? { to: isHospitalAdmin ? "/hospital-admin/dashboard" : "/admin/dashboard", label: isHospitalAdmin ? "Hospital dashboard" : "Platform dashboard", mobileLabel: "Dashboard", icon: "dashboard" }
     : isDoctor
       ? { to: "/dashboard", label: "Dashboard", mobileLabel: "Dashboard", icon: "dashboard" }
       : { to: "/patient", label: "Dashboard", mobileLabel: "Dashboard", icon: "dashboard", end: true };
@@ -202,22 +254,6 @@ export default function Navbar({
   const aboutLink = { to: "/about", label: "About MediBook", icon: "about" };
   const contactLink = { to: "/contact", label: "Contact support", icon: "contact" };
   const loginLink = { to: "/login", label: "Sign in", mobileLabel: "Sign in", icon: "login" };
-  const activeAdminTarget = location.hash.slice(1) || "admin-overview";
-
-  const openAdminSection = (item) => {
-    setMoreOpen(false);
-    onCloseAdminSidebar?.();
-    const destination = `/admin#${item.target}`;
-    if (location.pathname !== "/admin") {
-      navigate(destination);
-      return;
-    }
-    navigate(destination, { preventScrollReset: true });
-    requestAnimationFrame(() => {
-      document.getElementById(item.target)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  };
-
   const openDoctorSection = (item) => {
     setMoreOpen(false);
     setDoctorMenuOpen(false);
@@ -307,6 +343,7 @@ export default function Navbar({
             <Link className="public-signin" to="/login">Sign in</Link>
             <Link className="button button-primary public-book-link" to="/doctors">Book appointment</Link>
             <button
+              ref={adminSidebarToggleRef}
               type="button"
               className="public-menu-toggle"
               aria-label={moreOpen ? "Close navigation menu" : "Open navigation menu"}
@@ -351,11 +388,21 @@ export default function Navbar({
         onClick={() => setDoctorMenuOpen(false)}
       />}
       {isAdmin && <header className="admin-top-navbar">
-        <Link className="admin-top-brand" to="/admin/dashboard" aria-label="MediBook admin dashboard">
+        <button
+          type="button"
+          className="admin-mobile-sidebar-toggle"
+          aria-label={adminSidebarOpen ? "Close admin navigation" : "Open admin navigation"}
+          aria-controls="admin-sidebar"
+          aria-expanded={adminSidebarOpen}
+          onClick={onToggleAdminSidebar}
+        >
+          <NavigationIcon name={adminSidebarOpen ? "close" : "menu"} />
+        </button>
+        <Link className="admin-top-brand" to={dashboardLink.to} aria-label={`MediBook ${dashboardLink.label}`}>
           <LogoMark className="admin-top-brand-mark" variant="admin" />
-          <span><strong>MediBook</strong><small>Admin portal</small></span>
+          <span><strong>MediBook</strong><small>{isHospitalAdmin ? "Hospital workspace" : "Platform workspace"}</small></span>
         </Link>
-        <nav className="admin-top-links" aria-label="Admin modules">
+        <nav className="admin-top-links" aria-label="Admin modules" onWheel={handleAdminNavigationWheel}>
           {adminSidebarLinks.map((item) => (
             <Link
               key={item.to}
@@ -373,8 +420,8 @@ export default function Navbar({
           navigate(query ? `/admin/doctors?search=${encodeURIComponent(query)}` : "/admin/doctors");
         }}>
           <label>
-            <span className="sr-only">Search admin modules and doctors</span>
-            <input value={adminSearch} onChange={(event) => setAdminSearch(event.target.value)} placeholder="Search doctors, patients…" />
+            <span className="sr-only">Search doctors</span>
+            <input value={adminSearch} onChange={(event) => setAdminSearch(event.target.value)} placeholder="Search doctors…" />
           </label>
           <button type="submit" aria-label="Search"><NavigationIcon name="nearby" /></button>
         </form>
@@ -386,9 +433,15 @@ export default function Navbar({
         aria-label="Close admin navigation"
         onClick={onCloseAdminSidebar}
       />}
+      {responsiveSidebarOpen && <button
+      type="button"
+      className="portal-sidebar-backdrop"
+      aria-label="Close navigation"
+      onClick={onCloseResponsiveSidebar}
+      />}
       <aside
-        id={isAdmin ? "admin-sidebar" : isDoctorDashboard ? "doctor-sidebar" : undefined}
-        className={`sidebar${isReceptionist ? " sidebar-admin sidebar-receptionist" : isAdmin ? ` sidebar-admin sidebar-admin-responsive${adminSidebarOpen ? " sidebar-mobile-open" : ""}` : isDoctor ? ` sidebar-doctor${isDoctorDashboard && doctorMenuOpen ? " mobile-open" : ""}` : isPatient ? " sidebar-patient" : ""}`}
+      id={isAdmin ? "admin-sidebar" : isDoctorDashboard ? "doctor-sidebar" : user ? "portal-sidebar" : undefined}
+      className={`sidebar${isReceptionist ? ` sidebar-admin sidebar-receptionist${responsiveSidebarOpen ? " responsive-sidebar-open" : ""}` : isAdmin ? ` sidebar-admin sidebar-admin-responsive${adminSidebarOpen ? " sidebar-mobile-open" : ""}` : isDoctor ? ` sidebar-doctor${isDoctorDashboard && doctorMenuOpen ? " mobile-open" : ""}${responsiveSidebarOpen ? " responsive-sidebar-open" : ""}` : isPatient ? ` sidebar-patient${responsiveSidebarOpen ? " responsive-sidebar-open" : ""}` : ""}`}
       >
         {isReceptionist ? (
           <>
@@ -402,16 +455,16 @@ export default function Navbar({
             <nav className="sidebar-navigation admin-sidebar-navigation" aria-label="Reception navigation">
               <span className="sidebar-label">RECEPTION MENU</span>
               <div className="side-links">
-                {receptionistSidebarLinks.map((item) => <NavigationLink key={item.to} item={item} />)}
+                {receptionistSidebarLinks.map((item) => <NavigationLink key={item.to} item={item} onNavigate={onCloseResponsiveSidebar} />)}
               </div>
             </nav>
           </>
         ) : isAdmin ? (
           <>
             <div className="admin-sidebar-header">
-              <Link to="/admin" className="admin-sidebar-brand" aria-label="MediBook admin dashboard">
+              <Link to={dashboardLink.to} className="admin-sidebar-brand" aria-label={`MediBook ${dashboardLink.label}`}>
                 <LogoMark className="admin-sidebar-logo" variant="admin" />
-                <strong>MEDIBOOK ADMIN</strong>
+                <strong>{isHospitalAdmin ? "MEDIBOOK HOSPITAL ADMIN" : "MEDIBOOK SUPER ADMIN"}</strong>
               </Link>
               <span className="admin-online-badge" aria-label="Admin status: active" title="Admin status: active"><span />Active</span>
               <button
@@ -424,33 +477,28 @@ export default function Navbar({
               </button>
             </div>
             <nav className="sidebar-navigation admin-sidebar-navigation" aria-label="Admin navigation">
-              <span className="sidebar-label">ADMIN MENU</span>
-              <div className="side-links">
-                {adminSidebarLinks.filter((item) => user?.role !== "receptionist" || item.target !== "admin-medical-records").map((item) => {
-                  const active = item.to ? location.pathname === item.to : location.pathname === "/admin" && activeAdminTarget === item.target;
-                  return (
-                    <Link
-                      key={item.to || item.target}
-                      to={item.to || `/admin#${item.target}`}
+              {adminNavigationGroups.map((group) => <div className="sidebar-section" key={group.label}>
+                <span className="sidebar-label">{group.label}</span>
+                <div className="side-links">
+                  {group.links.map((item) => {
+                    const active = location.pathname === item.to;
+                    return <Link
+                      key={item.to}
+                      to={item.to}
                       className={`side-link admin-side-link${active ? " active" : ""}${item.emergency ? " admin-emergency-link" : ""}`}
                       aria-current={active ? "page" : undefined}
                       title={item.label}
-                      onClick={(event) => {
-                        if (item.to) {
-                          setMoreOpen(false);
-                          onCloseAdminSidebar?.();
-                          return;
-                        }
-                        event.preventDefault();
-                        openAdminSection(item);
+                      onClick={() => {
+                        setMoreOpen(false);
+                        onCloseAdminSidebar?.();
                       }}
                     >
                       <NavigationIcon name={item.icon} className="side-icon" />
                       <span className="admin-side-link-label">{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </div>
+                    </Link>;
+                  })}
+                </div>
+              </div>)}
             </nav>
           </>
         ) : isDoctor ? (
@@ -468,6 +516,7 @@ export default function Navbar({
                   <span className="sidebar-label">{group.label}</span>
                   <div className="side-links">
                     {group.links.map((item) => <NavigationLink key={item.to} item={item} onNavigate={(event) => {
+                      if (!isDoctorDashboard) onCloseResponsiveSidebar?.();
                       if (item.target) {
                         event?.preventDefault();
                         openDoctorSection(item);
@@ -492,7 +541,7 @@ export default function Navbar({
                 <div className="sidebar-section" key={group.label}>
                   <span className="sidebar-label">{group.label}</span>
                   <div className="side-links">
-                    {group.links.map((item) => <NavigationLink item={item} key={item.to} />)}
+                    {group.links.map((item) => <NavigationLink item={item} key={item.to} onNavigate={onCloseResponsiveSidebar} />)}
                   </div>
                 </div>
               ))}

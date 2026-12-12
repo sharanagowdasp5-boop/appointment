@@ -1,6 +1,7 @@
 import { Appointment, AuditLog, Doctor, DoctorAvailability, MedicalAccessLog, Notification, Patient, Payment, User } from "../models/index.js";
 import { AppError, asyncHandler, authorize, objectId, requireAuth, requirePatient, validate } from "../middleware/index.js";
 import { hospitalClock, isPastSlot } from "../helpers/time.js";
+import { assignedHospitalId } from "../helpers/role-access.js";
 import { publishAppointmentUpdate } from "../services/appointment-events.js";
 import { cancelUnpaidAppointmentPayments } from "../services/payment-events.js";
 import { appointmentTransitions, rescheduleHistory, transitionUpdate } from "../services/appointment-workflow.js";
@@ -48,13 +49,19 @@ export async function changeAppointmentStatus(request, id, status, reason, docto
     .map(([currentStatus]) => currentStatus);
   if (!allowedFrom.length) throw new AppError(400, "That appointment status is not a supported transition.");
 
-  if (request.user.role === "receptionist" && !request.user.hospital) {
-    throw new AppError(403, "Ask an administrator to assign your receptionist account to a hospital.");
+  if (request.user.role === "hospital_admin" && ["in-consultation", "completed"].includes(status)) {
+    throw new AppError(403, "Only the assigned doctor can start or complete a consultation.");
+  }
+  const hospitalId = ["receptionist", "hospital_admin"].includes(request.user.role)
+    ? assignedHospitalId(request.user)
+    : null;
+  if (["receptionist", "hospital_admin"].includes(request.user.role) && !hospitalId) {
+    throw new AppError(403, "Ask an administrator to assign your account to a hospital.");
   }
   const filter = {
     _id: id,
     ...(doctor ? { doctor: doctor._id } : {}),
-    ...(request.user.role === "receptionist" ? { hospital: request.user.hospital } : {}),
+    ...(hospitalId ? { hospital: hospitalId } : {}),
   };
   const appointment = await Appointment.findOne(filter);
   if (!appointment) throw new AppError(404, "Appointment was not found.");
@@ -153,7 +160,11 @@ export async function appointmentsHandler1(request, response) {
   } else if (request.user.role === "doctor") {
     const doctor = await doctorProfile(request);
     filter.doctor = doctor._id;
-  } else if (!["staff_admin", "admin", "super_admin", "hospital_admin"].includes(request.user.role)) {
+  } else if (request.user.role === "hospital_admin") {
+    const hospitalId = assignedHospitalId(request.user);
+    if (!hospitalId) throw new AppError(403, "Your administrator account is not assigned to a hospital.");
+    filter.hospital = hospitalId;
+  } else if (!["staff_admin", "admin", "super_admin"].includes(request.user.role)) {
     throw new AppError(403, "You don’t have permission to view appointments.");
   }
   if (patientId && request.user.role === "doctor") filter.patient = patientId;
@@ -272,6 +283,10 @@ export async function appointmentsHandler6(request, response) {
   if (request.user.role === "doctor") {
     doctor = await doctorProfile(request, true);
     filter.doctor = doctor._id;
+  } else if (request.user.role === "hospital_admin") {
+    const hospitalId = assignedHospitalId(request.user);
+    if (!hospitalId) throw new AppError(403, "Your administrator account is not assigned to a hospital.");
+    filter.hospital = hospitalId;
   }
   const appointment = await Appointment.findOne({ ...filter, status: { $in: ["confirmed", "checked-in", "in-consultation"] } });
   if (!appointment) throw new AppError(404, "An active appointment was not found.");
@@ -307,9 +322,14 @@ export async function appointmentsHandler7(request, response) {
   if (!id.success) throw new AppError(400, "A valid appointment ID is required.");
   const filter = { _id: id.data };
   let doctor = null;
+  let hospitalId = null;
   if (request.user.role === "doctor") {
     doctor = await doctorProfile(request);
     filter.doctor = doctor._id;
+  } else if (["receptionist", "hospital_admin"].includes(request.user.role)) {
+    hospitalId = assignedHospitalId(request.user);
+    if (!hospitalId) throw new AppError(403, "Ask an administrator to assign your account to a hospital.");
+    filter.hospital = hospitalId;
   }
   const appointment = await Appointment.findOne(filter).select("+patientDetails").populate(populateAppointment);
   if (!appointment) throw new AppError(404, "Appointment was not found.");
@@ -320,6 +340,7 @@ export async function appointmentsHandler7(request, response) {
   const history = await Appointment.find({
     patient: patient._id,
     ...(doctor ? { doctor: doctor._id } : {}),
+    ...(hospitalId ? { hospital: hospitalId } : {}),
     _id: { $ne: appointment._id },
   }).sort({ date: -1 }).limit(20).select("date slot status reasonForVisit priority amount paymentStatus");
   if (doctor) {
@@ -484,6 +505,10 @@ export async function appointmentsHandler10(request, response) {
     doctor = await doctorProfile(request, true);
     if (!request.body.reason) throw new AppError(400, "A cancellation reason is required.");
     filter.doctor = doctor._id;
+  } else if (["receptionist", "hospital_admin"].includes(request.user.role)) {
+    const hospitalId = assignedHospitalId(request.user);
+    if (!hospitalId) throw new AppError(403, "Ask an administrator to assign your account to a hospital.");
+    filter.hospital = hospitalId;
   }
   const appointment = await Appointment.findOne({ _id: id.data, ...filter });
   if (!appointment || !["pending", "confirmed"].includes(appointment.status)) throw new AppError(404, "An active appointment was not found.");
@@ -524,9 +549,15 @@ export async function appointmentsHandler12(request, response) {
   if (request.user.role === "patient") {
     if (!request.patient) throw new AppError(403, "A patient profile is required.");
     filter.patient = request.patient._id;
-  } else {
+  } else if (request.user.role === "doctor") {
     assignedDoctorProfile = await doctorProfile(request, true);
     filter.doctor = assignedDoctorProfile._id;
+  } else if (["receptionist", "hospital_admin"].includes(request.user.role)) {
+    const hospitalId = assignedHospitalId(request.user);
+    if (!hospitalId) throw new AppError(403, "Ask an administrator to assign your account to a hospital.");
+    filter.hospital = hospitalId;
+  } else if (!["staff_admin", "admin", "super_admin"].includes(request.user.role)) {
+    throw new AppError(403, "You don’t have permission to reschedule appointments.");
   }
   const appointment = await Appointment.findOne(filter);
   if (!appointment) throw new AppError(404, "An active appointment was not found.");

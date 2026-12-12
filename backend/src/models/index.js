@@ -65,6 +65,7 @@ const hospitalSchema = new Schema({
   image: { type: String, trim: true },
   images: [{ type: String, trim: true, maxlength: 500 }],
   hospitalType: { type: String, enum: ["general", "multispecialty", "specialty", "clinic", "maternity", "pediatric"], default: "general", index: true },
+  ownership: { type: String, enum: ["government", "private"], default: null, index: true },
   facilities: [{ type: String, trim: true, maxlength: 100 }],
   services: [{ type: String, trim: true, maxlength: 100 }],
   address: { line1: String, line2: String, city: String, region: String, postalCode: String, country: String },

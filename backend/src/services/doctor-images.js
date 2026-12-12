@@ -1,4 +1,5 @@
 import multer from "multer";
+import { randomUUID } from "node:crypto";
 import { v2 as cloudinary } from "cloudinary";
 import { AppError } from "../middleware/index.js";
 
@@ -132,6 +133,16 @@ export async function uploadHospitalImage(file, hospitalId) {
     folder: "medibook/hospital-images",
     publicIdPrefix: "hospital",
     imageLabel: "hospital",
+    ownerLabel: "Hospital",
+    mapUploadError: cloudinaryHospitalUploadError,
+  });
+}
+
+export async function uploadHospitalGalleryImage(file, hospitalId) {
+  return uploadImage(file, `${hospitalId}-${randomUUID()}`, {
+    folder: "medibook/hospital-images",
+    publicIdPrefix: "hospital-gallery",
+    imageLabel: "hospital gallery",
     ownerLabel: "Hospital",
     mapUploadError: cloudinaryHospitalUploadError,
   });
