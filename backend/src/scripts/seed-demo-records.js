@@ -31,6 +31,8 @@ try {
     {
       $setOnInsert: {
         name: hospitalName,
+        hospitalName,
+        verificationStatus: "approved",
         address: { city: "Development" },
         timeZone: "Asia/Kolkata",
         contactDetailsVerified: false,

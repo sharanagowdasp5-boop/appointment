@@ -2,33 +2,20 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { asyncHandler, requireAuth, validate } from "../middleware/index.js";
 import { receiveDoctorImage } from "../services/doctor-images.js";
-import { authCurrentUser, authHandler1, authHandler2, authHandler3, authHandler4 } from "../controllers/auth.js";
-import { loginSchema, profileSchema, registrationSchema } from "../validators/auth.js";
+import { activateHospitalAdmin, authCurrentUser, authHandler1, authHandler2, authHandler3, authHandler4, getHospitalAdminInvitation } from "../controllers/auth.js";
+import { activateHospitalAdminSchema, loginSchema, profileSchema, registrationSchema } from "../validators/auth.js";
 
 const router = Router();
 const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false });
 const registrationLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: "draft-7", legacyHeaders: false });
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 router.post("/register", registrationLimit, receiveDoctorImage, validate(registrationSchema), asyncHandler(authHandler1));
 
 router.post("/login", loginLimit, validate(loginSchema), asyncHandler(authHandler2));
+
+router.get("/hospital-admin-invite", asyncHandler(getHospitalAdminInvitation));
+
+router.post("/activate-hospital-admin", validate(activateHospitalAdminSchema), asyncHandler(activateHospitalAdmin));
 
 router.get("/me", requireAuth, asyncHandler(authCurrentUser));
 

@@ -13,7 +13,7 @@ await connectDB();
 try {
   const hospital = await Hospital.findOneAndUpdate(
     { name: "MediBook City Hospital" },
-    { $setOnInsert: { name: "MediBook City Hospital", address: { line1: "18 Wellness Avenue", city: "Bengaluru", region: "Karnataka", country: "India" }, phone: "+91 80 5555 0100", timeZone: "Asia/Kolkata", description: "A multispecialty hospital focused on compassionate, coordinated care.", hasEmergencyDepartment: true, location: { latitude: 12.9716, longitude: 77.5946 } } },
+    { $setOnInsert: { name: "MediBook City Hospital", hospitalName: "MediBook City Hospital", hospitalType: "multi-speciality", ownership: "private", verificationStatus: "approved", contactDetailsVerified: true, isActive: true, address: { line1: "18 Wellness Avenue", city: "Bengaluru", region: "Karnataka", state: "Karnataka", country: "India" }, phone: "+91 80 5555 0100", timeZone: "Asia/Kolkata", description: "A multispecialty hospital focused on compassionate, coordinated care.", hasEmergencyDepartment: true, location: { latitude: 12.9716, longitude: 77.5946 } } },
     { upsert: true, new: true, setDefaultsOnInsert: true },
   );
   const specialties = ["General physician", "Cardiologist", "Dermatologist", "Pediatrician", "Neurologist", "Gynecologist"];

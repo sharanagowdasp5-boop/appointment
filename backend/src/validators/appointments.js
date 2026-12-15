@@ -7,6 +7,7 @@ export const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) 
 }, "Enter a valid calendar date.");
 export const bookingSchema = z.object({
   doctorId: z.string().regex(/^[a-f\d]{24}$/i),
+  scheduleId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
   date: daySchema,
   slot: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   visitType: z.enum(["in-person", "online"]).optional(),

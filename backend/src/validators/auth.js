@@ -50,3 +50,10 @@ export const profileSchema = z.object({
   age: z.coerce.number().int().min(1).max(120).optional(),
   gender: z.enum(["female", "male", "other", "prefer-not-to-say"]).optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "Provide at least one profile field to update.");
+
+export const activateHospitalAdminSchema = z.object({
+  token: z.string().trim().min(32).max(200),
+  password: z.string().min(12).max(128),
+  name: z.string().trim().min(2).max(80).optional(),
+  phone: phone.optional(),
+}).strict();

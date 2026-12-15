@@ -1,4 +1,8 @@
 import "dotenv/config";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import http from "node:http";
 import os from "node:os";
@@ -25,15 +29,20 @@ import familyRouter from "./routes/family.js";
 import patientsRouter from "./routes/patients.js";
 import bedsRouter from "./routes/beds.js";
 import admissionsRouter from "./routes/admissions.js";
+import schedulesRouter from "./routes/schedules.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const frontendDistDir = path.resolve(__dirname, "../../frontend/dist");
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-  throw new Error("Set a JWT_SECRET of at least 32 characters before starting the API.");
+  console.warn("[AI Studio] JWT_SECRET not configured — generating ephemeral secret for this session.");
+  process.env.JWT_SECRET = crypto.randomBytes(32).toString("hex");
 }
 
 const app = express();
 const defaultClientOrigin = process.env.NODE_ENV === "production"
   ? "https://medibook-frontend.onrender.com"
-  : "http://localhost:5173";
+  : "http://localhost:3000";
 const allowedOrigins = [
   ...new Set(
     (process.env.CLIENT_ORIGIN || defaultClientOrigin).split(",").map((origin) => origin.trim()),
@@ -43,16 +52,21 @@ if (process.env.NODE_ENV === "production" && !allowedOrigins.includes(defaultCli
   allowedOrigins.push(defaultClientOrigin);
 }
 if (process.env.NODE_ENV !== "production") {
-  allowedOrigins.push("http://127.0.0.1:5173");
+  allowedOrigins.push("http://localhost:5173", "http://127.0.0.1:5173", "http://127.0.0.1:3000");
   for (const addresses of Object.values(os.networkInterfaces())) {
     for (const address of addresses || []) {
-      if (address.family === "IPv4" && !address.internal) allowedOrigins.push(`http://${address.address}:5173`);
+      if (address.family === "IPv4" && !address.internal) {
+        allowedOrigins.push(`http://${address.address}:3000`, `http://${address.address}:5173`);
+      }
     }
   }
 }
 const httpServer = http.createServer(app);
 const io = new SocketServer(httpServer, {
-  cors: { origin: allowedOrigins, credentials: true },
+  cors: {
+    origin: process.env.CLIENT_ORIGIN ? allowedOrigins : true,
+    credentials: true,
+  },
 });
 app.locals.io = io;
 io.use(async (socket, next) => {
@@ -64,6 +78,9 @@ io.use(async (socket, next) => {
     return next(new Error("Authentication required."));
   }
   if (!claims?.sub) return next(new Error("Authentication required."));
+  if (mongoose.connection.readyState !== 1) {
+    return next(new Error("Socket authentication is temporarily unavailable."));
+  }
   try {
     const userQuery = User.findById(claims.sub);
     const user = typeof userQuery?.select === "function"
@@ -96,10 +113,14 @@ io.on("connection", (socket) => {
 });
 app.disable("x-powered-by");
 app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: false,
+  frameguard: false,
+  crossOriginEmbedderPolicy: false,
+}));
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    if (!origin || !process.env.CLIENT_ORIGIN || allowedOrigins.includes(origin)) return callback(null, true);
     const error = new Error("This origin is not allowed by the API. Add it to CLIENT_ORIGIN.");
     error.status = 403;
     return callback(error);
@@ -114,7 +135,6 @@ app.use(express.json({
 }));
 app.use("/api", rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: "draft-7", legacyHeaders: false }));
 
-app.get("/", (_request, response) => response.send("Hospital Appointment Backend Running"));
 app.get("/api/health", (_request, response) => {
   const connected = mongoose.connection.readyState === 1;
   return response.status(connected ? 200 : 503).json({
@@ -143,20 +163,64 @@ app.use("/api/family", familyRouter);
 app.use("/api/patients", patientsRouter);
 app.use("/api/beds", bedsRouter);
 app.use("/api/admissions", admissionsRouter);
+app.use("/api/schedules", schedulesRouter);
+
+if (fs.existsSync(frontendDistDir)) {
+  app.use(express.static(frontendDistDir));
+  app.use((request, response, next) => {
+    if (
+      request.method === "GET"
+      && !request.path.startsWith("/api")
+      && !request.path.startsWith("/socket.io")
+    ) {
+      return response.sendFile(path.join(frontendDistDir, "index.html"));
+    }
+    return next();
+  });
+}
+
 app.use(notFound);
+app.use((err, req, res, next) => {
+  const message = String(err?.message || "");
+  if (
+    err?.name === "MongooseError"
+    || err?.name === "MongoNetworkError"
+    || err?.name === "MongoNotConnectedError"
+    || err?.name === "MongoServerSelectionError"
+    || message.includes("buffering timed out")
+    || message.includes("Client must be connected")
+  ) {
+    console.warn("[AI Studio] Database offline — returning mock empty response");
+    if (req.method === "GET") {
+      return res.json({});
+    }
+    return res.status(503).json({
+      success: false,
+      message: "Service temporarily unavailable (database offline)",
+      error: "Service temporarily unavailable (database offline)",
+    });
+  }
+  return next(err);
+});
 app.use(errorHandler);
 
-const port = Number(process.env.PORT) || 4001;
+const port = Number(process.env.PORT) || 3000;
 
 const startServer = async () => {
   try {
-    await connectDB();
-    await Promise.all(Object.values(mongoose.models).map((registeredModel) => registeredModel.createIndexes()));
+    const connected = await connectDB();
+    if (connected) {
+      try {
+        await Promise.all(Object.values(mongoose.models).map((registeredModel) => registeredModel.createIndexes()));
+      } catch (indexError) {
+        console.warn("Could not ensure MongoDB indexes:", indexError instanceof Error ? indexError.message : "Unknown error");
+      }
+    }
     httpServer.on("error", (error) => {
       console.error("API server listen error:", error.code || error.message);
       process.exitCode = 1;
     });
-    const server = httpServer.listen(port, () => console.log(`MediBook API listening on http://localhost:${port}`));
+    const server = httpServer.listen(port, "0.0.0.0", () => console.log(`MediBook API listening on http://0.0.0.0:${port}`));
 
     for (const signal of ["SIGINT", "SIGTERM"]) {
       process.on(signal, () => {

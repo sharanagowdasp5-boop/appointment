@@ -126,7 +126,7 @@ const patientSidebarLinks = [
   { to: "/patient/bookings", label: "My Bookings", icon: "calendar", mobileLabel: "Bookings" },
   { to: "/patient/history", label: "Admission History", icon: "records" },
   { to: "/patient/departments", label: "Departments", icon: "hospital" },
-  { to: "/doctors", label: "Book Appointment", icon: "appointments", mobileLabel: "Book" },
+  { to: "/appointment", label: "Book Appointment", icon: "appointments", mobileLabel: "Book" },
   { to: "/my-appointment", label: "My Appointments", icon: "appointments", mobileLabel: "Appointments" },
   { to: "/my-appointment#nearby-care", label: "Token Tracking", icon: "nearby", anchor: true },
   { to: "/patient/reports", label: "Medical Reports", icon: "records", mobileLabel: "Reports" },
@@ -341,7 +341,7 @@ export default function Navbar({
           </nav>
           <div className="public-nav-actions">
             <Link className="public-signin" to="/login">Sign in</Link>
-            <Link className="button button-primary public-book-link" to="/doctors">Book appointment</Link>
+            <Link className="button button-primary public-book-link" to="/appointment">Book appointment</Link>
             <button
               ref={adminSidebarToggleRef}
               type="button"
@@ -363,7 +363,7 @@ export default function Navbar({
           <NavLink to="/contact">Contact</NavLink>
           <NavLink className="public-emergency-link" to="/emergency">Emergency assistance</NavLink>
           <Link to="/login">Sign in</Link>
-          <Link className="button button-primary" to="/doctors">Book appointment <span aria-hidden="true">→</span></Link>
+          <Link className="button button-primary" to="/appointment">Book appointment <span aria-hidden="true">→</span></Link>
         </nav>
       </header>
     );
@@ -403,16 +403,19 @@ export default function Navbar({
           <span><strong>MediBook</strong><small>{isHospitalAdmin ? "Hospital workspace" : "Platform workspace"}</small></span>
         </Link>
         <nav className="admin-top-links" aria-label="Admin modules" onWheel={handleAdminNavigationWheel}>
-          {adminSidebarLinks.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              className={`admin-top-link${location.pathname === item.to ? " active" : ""}`}
-              aria-current={location.pathname === item.to ? "page" : undefined}
-            >
-              {item.label}
-            </Link>
-          ))}
+          {adminSidebarLinks.map((item) => {
+            const active = location.pathname === item.to || (item.to === "/admin/hospitals" && location.pathname.startsWith("/admin/hospitals/"));
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={`admin-top-link${active ? " active" : ""}`}
+                aria-current={active ? "page" : undefined}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
         <form className="admin-global-search" role="search" onSubmit={(event) => {
           event.preventDefault();
@@ -481,7 +484,7 @@ export default function Navbar({
                 <span className="sidebar-label">{group.label}</span>
                 <div className="side-links">
                   {group.links.map((item) => {
-                    const active = location.pathname === item.to;
+                    const active = location.pathname === item.to || (item.to === "/admin/hospitals" && location.pathname.startsWith("/admin/hospitals/"));
                     return <Link
                       key={item.to}
                       to={item.to}

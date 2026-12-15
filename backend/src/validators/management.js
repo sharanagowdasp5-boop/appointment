@@ -1,5 +1,12 @@
 import { z } from "zod";
 import { objectId } from "../middleware/index.js";
+import {
+  HOSPITAL_DOCUMENT_TYPES,
+  HOSPITAL_OWNERSHIPS,
+  HOSPITAL_TYPES,
+  HOSPITAL_VERIFICATION_STATUSES,
+  HOSPITAL_WEEKLY_HOLIDAYS,
+} from "../constants/hospitals.js";
 
 const appointmentStatuses = ["pending", "confirmed", "checked-in", "in-consultation", "completed", "rejected", "cancelled", "no-show"];
 
@@ -12,19 +19,30 @@ export const timeZoneSchema = z.string().max(80).refine((value) => {
   }
 }, "Enter a valid IANA time zone.");
 export const socialUrlSchema = z.string().max(300).url().refine((value) => value.startsWith("https://"), "Social links must use HTTPS.").or(z.literal(""));
+export const websiteUrlSchema = z.string().max(300).url().refine((value) => /^https?:\/\//i.test(value), "Website URL must start with http:// or https://.").or(z.literal(""));
+export const optionalEmailSchema = z.string().email().max(254).transform((value) => value.toLowerCase().trim()).or(z.literal(""));
 export const socialLinksSchema = z.object({
   facebook: socialUrlSchema.optional(),
   instagram: socialUrlSchema.optional(),
+  youtube: socialUrlSchema.optional(),
   linkedin: socialUrlSchema.optional(),
+  x: socialUrlSchema.optional(),
 }).strict();
+
 export const hospitalAddressSchema = z.object({
-  line1: z.string().max(120).optional(),
-  line2: z.string().max(120).optional(),
-  city: z.string().max(80).optional(),
-  region: z.string().max(80).optional(),
-  postalCode: z.string().max(20).optional(),
-  country: z.string().max(80).optional(),
+  line1: z.string().trim().max(200).optional(),
+  line2: z.string().trim().max(200).optional(),
+  landmark: z.string().trim().max(160).optional(),
+  city: z.string().trim().max(80).optional(),
+  district: z.string().trim().max(80).optional(),
+  region: z.string().trim().max(80).optional(),
+  state: z.string().trim().max(80).optional(),
+  postalCode: z.string().trim().max(20).optional(),
+  pinCode: z.string().trim().max(20).optional(),
+  country: z.string().trim().max(80).optional(),
+  googleMapsLocation: z.string().trim().max(500).optional(),
 }).strict();
+
 export const hospitalLocationSchema = z.object({
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
@@ -32,7 +50,48 @@ export const hospitalLocationSchema = z.object({
   (value) => (value.latitude === undefined) === (value.longitude === undefined),
   "Enter both latitude and longitude.",
 );
-export const patientAddressSchema = hospitalAddressSchema;
+
+export const hospitalContactSchema = z.object({
+  officialPhone: z.string().trim().max(30).optional(),
+  alternativePhone: z.string().trim().max(30).optional(),
+  officialEmail: optionalEmailSchema.optional(),
+  websiteUrl: websiteUrlSchema.optional(),
+  emergencyContactNumber: z.string().trim().max(30).optional(),
+  faxNumber: z.string().trim().max(30).optional(),
+}).strict();
+
+const nonNegativeInt = z.coerce.number().int().min(0).max(100000);
+export const hospitalCapacitySchema = z.object({
+  totalBedCapacity: nonNegativeInt.optional(),
+  generalWardBeds: nonNegativeInt.optional(),
+  privateRoomBeds: nonNegativeInt.optional(),
+  semiPrivateRoomBeds: nonNegativeInt.optional(),
+  icuBeds: nonNegativeInt.optional(),
+  emergencyBeds: nonNegativeInt.optional(),
+  operationTheatres: nonNegativeInt.optional(),
+  rooms: nonNegativeInt.optional(),
+  departments: nonNegativeInt.optional(),
+  doctors: nonNegativeInt.optional(),
+}).strict();
+
+const timeStringSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter time in HH:MM format.").or(z.literal(""));
+export const hospitalWorkingHoursSchema = z.object({
+  openingTime: timeStringSchema.optional(),
+  closingTime: timeStringSchema.optional(),
+  emergencyAvailability: z.boolean().optional(),
+  weeklyHolidays: z.array(z.enum(HOSPITAL_WEEKLY_HOLIDAYS)).max(7).optional(),
+  is24x7: z.boolean().optional(),
+}).strict();
+
+export const patientAddressSchema = z.object({
+  line1: z.string().max(120).optional(),
+  line2: z.string().max(120).optional(),
+  city: z.string().max(80).optional(),
+  region: z.string().max(80).optional(),
+  postalCode: z.string().max(20).optional(),
+  country: z.string().max(80).optional(),
+}).strict();
+
 export const patientDetailsSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.string().email().max(254).transform((value) => value.toLowerCase().trim()),
@@ -59,54 +118,71 @@ export const managementRequestSchema2 = z.object({
   isActive: z.boolean().optional(),
 });
 
-export const managementRequestSchema3 = z.object({
-  name: z.string().trim().min(2).max(120),
-  hospitalType: z.enum(["general", "multispecialty", "specialty", "clinic", "maternity", "pediatric"]).optional(),
-  ownership: z.enum(["government", "private"]).optional(),
-  facilities: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
-  services: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
-  description: z.string().max(1000).optional(),
-  phone: z.string().max(30).optional(),
-  emergencyPhone: z.string().max(30).optional(),
+const currentYear = new Date().getUTCFullYear() + 1;
+const hospitalBasePayload = {
+  name: z.string().trim().min(2).max(120).optional(),
+  hospitalName: z.string().trim().min(2).max(120).optional(),
+  shortName: z.string().trim().max(60).optional(),
+  hospitalType: z.enum(HOSPITAL_TYPES).optional(),
+  ownership: z.enum(HOSPITAL_OWNERSHIPS).optional(),
+  registrationNumber: z.string().trim().max(80).optional(),
+  establishedYear: z.coerce.number().int().min(1800).max(currentYear).optional().nullable(),
+  facilities: z.array(z.string().trim().min(1).max(100)).max(40).optional(),
+  services: z.array(z.string().trim().min(1).max(100)).max(40).optional(),
+  description: z.string().max(3000).optional(),
+  phone: z.string().trim().max(30).optional(),
+  emergencyPhone: z.string().trim().max(30).optional(),
   hasEmergencyDepartment: z.boolean().optional(),
-  email: z.string().email().max(254).or(z.literal("")).optional(),
+  email: optionalEmailSchema.optional(),
   workingHours: z.string().max(200).optional(),
+  workingHoursSchedule: hospitalWorkingHoursSchema.optional(),
   socialLinks: socialLinksSchema.optional(),
   contactDetailsVerified: z.boolean().optional(),
   timeZone: timeZoneSchema.optional(),
   address: hospitalAddressSchema.optional(),
+  contact: hospitalContactSchema.optional(),
+  capacity: hospitalCapacitySchema.optional(),
   location: hospitalLocationSchema.optional(),
+  verificationStatus: z.enum(["draft", "pending_verification"]).optional(),
+};
+
+export const managementRequestSchema3 = z.object(hospitalBasePayload).superRefine((value, context) => {
+  if (!value.name && !value.hospitalName) {
+    context.addIssue({ code: "custom", path: ["hospitalName"], message: "Hospital full name is required." });
+  }
 });
 
 export const managementRequestSchema4 = z.object({
-  name: z.string().trim().min(2).max(120).optional(),
-  hospitalType: z.enum(["general", "multispecialty", "specialty", "clinic", "maternity", "pediatric"]).optional(),
-  ownership: z.enum(["government", "private"]).optional(),
-  facilities: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
-  services: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
-  description: z.string().max(1000).optional(),
-  phone: z.string().max(30).optional(),
-  emergencyPhone: z.string().max(30).optional(),
-  hasEmergencyDepartment: z.boolean().optional(),
-  email: z.string().email().max(254).or(z.literal("")).optional(),
-  workingHours: z.string().max(200).optional(),
-  socialLinks: socialLinksSchema.optional(),
-  contactDetailsVerified: z.boolean().optional(),
-  timeZone: timeZoneSchema.optional(),
+  ...hospitalBasePayload,
   isActive: z.boolean().optional(),
-  address: hospitalAddressSchema.optional(),
-  location: hospitalLocationSchema.optional(),
 });
 
 export const hospitalListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
   search: z.string().trim().max(100).optional(),
-  ownership: z.enum(["government", "private", "all"]).optional(),
+  ownership: z.enum([...HOSPITAL_OWNERSHIPS, "all"]).optional(),
+  hospitalType: z.enum([...HOSPITAL_TYPES, "all"]).optional(),
   status: z.enum(["active", "inactive", "all"]).optional(),
   verification: z.enum(["verified", "unverified", "all"]).optional(),
-  sortBy: z.enum(["name", "createdAt", "updatedAt", "ownership"]).optional(),
+  verificationStatus: z.enum([...HOSPITAL_VERIFICATION_STATUSES, "all"]).optional(),
+  sortBy: z.enum(["name", "createdAt", "updatedAt", "ownership", "verificationStatus"]).optional(),
   sortOrder: z.enum(["asc", "desc"]).optional(),
+}).strict();
+
+export const hospitalDecisionSchema = z.object({
+  reason: z.string().trim().max(1000).optional(),
+}).strict();
+
+export const hospitalDocumentUploadSchema = z.object({
+  docType: z.enum(HOSPITAL_DOCUMENT_TYPES),
+  title: z.string().trim().max(160).optional(),
+});
+
+export const inviteHospitalAdminSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  email: z.string().email().max(254).transform((value) => value.toLowerCase().trim()),
+  phone: z.string().trim().min(7).max(30).optional(),
 }).strict();
 
 export const managementRequestSchema5 = z.object({

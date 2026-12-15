@@ -31,10 +31,15 @@ import PortalPageShell from "../Components/PortalPageShell";
 import AdminDepartments from "../Pages/AdminDepartments";
 import AdminDoctors from "../Pages/AdminDoctors";
 import AdminHospitals from "../Pages/AdminHospitals";
+import AdminHospitalDetails from "../Pages/AdminHospitalDetails";
+import HospitalRegistrationWizard from "../Components/HospitalRegistrationWizard";
+import ActivateHospitalAdmin from "../Pages/ActivateHospitalAdmin";
 import RoomManagement from "../Pages/RoomManagement";
 import HospitalAdminDashboard from "../Pages/HospitalAdminDashboard";
 import AdminAuditLogs from "../Pages/AdminAuditLogs";
 import AdminRolesPermissions from "../Pages/AdminRolesPermissions";
+import AdminDoctorSchedules from "../Pages/AdminDoctorSchedules";
+import DoctorSchedulePortal from "../Pages/DoctorSchedulePortal";
 import NurseDashboard from "../Pages/NurseDashboard";
 import NurseEmergencyQueue from "../Pages/NurseEmergencyQueue";
 
@@ -123,8 +128,10 @@ export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
   const receptionistOnly = (element) => isReceptionist ? element : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />;
   const nurseOnly = (element) => isNurse ? element : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />;
 
+  const isPortalRoute = portalRoutes.has(location.pathname) || location.pathname.startsWith("/admin/hospitals/");
+
   return <>
-    {user && portalRoutes.has(location.pathname)
+    {user && isPortalRoute
       ? null
       : <PageBreadcrumbs pathname={location.pathname} />}
     <Routes>
@@ -132,6 +139,7 @@ export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
       <Route path="/doctors" element={<Doctors />} />
       <Route path="/doctors/:speciality" element={<Doctors />} />
       <Route path="/login" element={user ? <Navigate to={getRoleDashboard(user.role)} replace /> : <Login />} />
+      <Route path="/activate-hospital-admin" element={<ActivateHospitalAdmin />} />
       <Route path="/admin/login" element={user ? <Navigate to={getRoleDashboard(user.role)} replace /> : <Navigate to="/login?mode=admin" replace />} />
       <Route path="/hospitals" element={<Hospitals />} />
       <Route path="/about" element={<About />} />
@@ -145,6 +153,7 @@ export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
       <Route path="/profile" element={user ? <Profile /> : <Navigate to="/login" replace />} />
       <Route path="/patient" element={user?.role === "patient" ? <PatientDashboard /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />} />
       <Route path="/calendar" element={user?.role === "patient" ? <AppointmentCalendar /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />} />
+      <Route path="/appointment" element={<Appointment />} />
       <Route path="/appointment/:docId" element={<Appointment />} />
       <Route path="/my-appointment" element={user?.role === "patient" ? <MyAppointment /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />} />
       <Route path="/medical-records" element={user?.role === "patient" ? <PatientRecords /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />} />
@@ -181,7 +190,10 @@ export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
         ? <Navigate to="/hospital-admin/dashboard" replace />
         : adminOnly(moduleShell("Super Admin", "Platform Dashboard", "A platform-wide view of hospitals, care teams, appointments, and payments.", <StaffDashboard />, "admin-overview"))} />
       <Route path="/hospital-admin/dashboard" element={hospitalAdminOnly(moduleShell("Hospital Admin", "Hospital Dashboard", "Your assigned hospital’s care teams, appointments, and capacity.", <HospitalAdminDashboard />))} />
-      <Route path="/admin/hospitals" element={adminForHospital(moduleShell(isPlatformAdmin ? "Super Admin" : "Hospital Admin", isHospitalAdmin ? "Hospital Profile" : "Hospital Management", isHospitalAdmin ? "Update your assigned hospital’s profile and bed inventory." : "Manage hospital profiles, verification, beds, and care teams.", <AdminHospitals />))} />
+      <Route path="/admin/hospitals" element={adminForHospital(moduleShell(isPlatformAdmin ? "Super Admin" : "Hospital Admin", isHospitalAdmin ? "Hospital Profile" : "Hospital Management", isHospitalAdmin ? "Review your assigned hospital registration details and capacity." : "Register hospitals, verify compliance documents, and manage hospital onboarding.", <AdminHospitals />))} />
+      <Route path="/admin/hospitals/new" element={adminOnly(moduleShell("Super Admin", "Register New Hospital", "Complete the multi-step registration form and upload hospital compliance documents.", <HospitalRegistrationWizard />))} />
+      <Route path="/admin/hospitals/:hospitalId/edit" element={adminOnly(moduleShell("Super Admin", "Edit Hospital Registration", "Update registration information, capacity, hours, and supporting documents.", <HospitalRegistrationWizard />))} />
+      <Route path="/admin/hospitals/:hospitalId" element={adminForHospital(moduleShell(isPlatformAdmin ? "Super Admin" : "Hospital Admin", "Hospital Registration Details", "Review verification status, facility details, capacity, documents, and hospital admins.", <AdminHospitalDetails />))} />
       <Route path="/admin/doctors" element={adminForHospital(moduleShell(isPlatformAdmin ? "Super Admin" : "Hospital Admin", "Doctor Directory", "Manage doctors and specialties for the hospitals you are authorized to access.", <AdminDoctors />))} />
       <Route path="/admin/staff" element={isHospitalAdmin
         ? adminForHospital(moduleShell("Hospital Admin", "Hospital Staff", "Manage receptionist and nurse accounts assigned to your hospital.", <HospitalAdminDashboard mode="staff" />))
@@ -193,9 +205,7 @@ export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
       <Route path="/admin/appointments" element={isHospitalAdmin
         ? adminForHospital(moduleShell("Hospital Admin", "Appointments", "Review and manage appointments at your assigned hospital.", <HospitalAdminDashboard mode="appointments" />))
         : adminOnly(moduleShell("Super Admin", "All Appointments", "Search, manage, reschedule, and export platform appointments.", <StaffDashboard />, "admin-appointments"))} />
-      <Route path="/admin/schedules" element={isHospitalAdmin
-        ? adminForHospital(moduleShell("Hospital Admin", "Doctor Schedules", "Review configured availability for your hospital’s doctors.", <HospitalAdminDashboard mode="schedules" />))
-        : adminOnly(moduleShell("Super Admin", "Doctor Schedules", "Review clinician availability and appointment slots.", <StaffDashboard />, "admin-locations"))} />
+      <Route path="/admin/schedules" element={adminForHospital(moduleShell(isPlatformAdmin ? "Super Admin" : "Hospital Admin", "Doctor Schedules & Leave Management", isHospitalAdmin ? "Manage doctor shifts, leaves, and holidays for your assigned hospital." : "Monitor hospital schedules, doctor availability, leaves, and scheduling conflicts.", <AdminDoctorSchedules />))} />
       <Route path="/admin/queue" element={isHospitalAdmin
         ? adminForHospital(moduleShell("Hospital Admin", "Live Queue", "Monitor clinic queues at your assigned hospital.", <HospitalAdminDashboard mode="queue" />))
         : adminOnly(moduleShell("Super Admin", "Live Queue", "Monitor clinic token flow and waiting patients across the platform.", <StaffDashboard />, "admin-queues"))} />
@@ -218,7 +228,7 @@ export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
       <Route path="/admin/settings" element={adminOnly(moduleShell("Super Admin", "Platform Settings", "Configure platform-level settings and operations.", <StaffDashboard />, "admin-settings"))} />
 
       <Route path="/doctor/profile" element={doctorOnly(moduleShell("Doctor", "My Profile", "Review and update your clinician profile.", <Profile />))} />
-      <Route path="/doctor/schedule" element={doctorOnly(moduleShell("Doctor", "My Schedule", "Publish appointment times and manage availability.", <DoctorDashboard />, "doctor-availability"))} />
+      <Route path="/doctor/schedule" element={doctorOnly(moduleShell("Doctor", "My Schedule & Leave", "Inspect your duty calendar, assigned shifts, and leave requests.", <DoctorSchedulePortal />))} />
       <Route path="/doctor/appointments" element={doctorOnly(moduleShell("Doctor", "Appointments", "Manage your visit requests and scheduled care.", <DoctorDashboard />, "doctor-appointments"))} />
       <Route path="/doctor/queue" element={doctorOnly(moduleShell("Doctor", "Patient Queue", "Track live tokens and patient flow.", <DoctorDashboard />, "doctor-queue"))} />
       <Route path="/doctor/patients" element={doctorOnly(moduleShell("Doctor", "Patient Records", "Review patients from your clinical history.", <DoctorDashboard />, "doctor-patients"))} />

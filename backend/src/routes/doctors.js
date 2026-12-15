@@ -2,6 +2,7 @@ import { Router } from "express";
 import { asyncHandler, authorize, requireAuth, requirePatient, validate } from "../middleware/index.js";
 import { receiveDoctorImage } from "../services/doctor-images.js";
 import { doctorsHandler1, doctorsHandler2, doctorsHandler3, doctorsHandler4, doctorsHandler5, doctorsHandler6, doctorsHandler7, doctorsHandler8, doctorsHandler9, doctorsHandler10, doctorsHandler11 } from "../controllers/doctors.js";
+import { serveHospitalMedia } from "../controllers/hospitals-registration.js";
 import { dashboardQuerySchema, doctorsRequestSchema1, doctorsRequestSchema2, doctorsRequestSchema3 } from "../validators/doctors.js";
 
 const router = Router();
@@ -33,6 +34,7 @@ router.post("/:id/availability", requireAuth, authorize("doctor", "staff_admin",
 router.get("/:id", asyncHandler(doctorsHandler10));
 
 export const hospitalsRouter = Router();
+hospitalsRouter.get("/media/:filename", asyncHandler(serveHospitalMedia));
 hospitalsRouter.get("/", asyncHandler(doctorsHandler11));
 
 export const doctorsRouter = router;

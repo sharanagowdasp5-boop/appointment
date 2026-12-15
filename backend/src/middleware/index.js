@@ -68,9 +68,11 @@ export const errorHandler = (error, _request, response, _next) => {
         ? "An account with this mobile number already exists."
         : error.keyPattern?.licenseNumber
           ? "That medical license number is already registered."
-          : error.keyPattern?.activeSlotKey
-            ? "That appointment time is no longer available."
-            : "This record conflicts with an existing item.";
+          : error.keyPattern?.registrationNumber
+            ? "That hospital registration number is already registered."
+            : error.keyPattern?.activeSlotKey
+              ? "That appointment time is no longer available."
+              : "This record conflicts with an existing item.";
     return response.status(409).json({ message });
   }
   if (error?.name === "ValidationError") return response.status(400).json({ message: "Please check the information you provided." });

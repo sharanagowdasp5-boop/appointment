@@ -814,8 +814,11 @@ export async function managementHandler19(request, response) {
 }
 
 export async function managementHandler20(request, response) {
-  const hospital = await Hospital.findOne({ _id: request.body.hospitalId, isActive: true }).select("_id name");
+  const hospital = await Hospital.findOne({ _id: request.body.hospitalId, isActive: true }).select("_id name verificationStatus");
   if (!hospital) throw new AppError(404, "An active hospital was not found.");
+  if (hospital.verificationStatus && hospital.verificationStatus !== "approved") {
+    throw new AppError(409, "Hospital must be approved before creating a Hospital Admin.");
+  }
   if (await User.exists({ email: request.body.email })) throw new AppError(409, "An account with this email already exists.");
   const user = await User.create({
     name: request.body.name,

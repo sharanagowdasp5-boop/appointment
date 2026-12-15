@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { AuditLog, Doctor, Patient, ReceptionistAttendance, User } from "../models/index.js";
+import mongoose from "mongoose";
+import { AuditLog, Doctor, Hospital, Patient, ReceptionistAttendance, User } from "../models/index.js";
 import { AppError, asyncHandler, requireAuth, validate } from "../middleware/index.js";
 import { receiveDoctorImage, uploadDoctorImage } from "../services/doctor-images.js";
 
@@ -292,4 +294,94 @@ export async function authHandler4(request, response) {
     await doctor.save();
   }
   return response.json({ user: publicUser(request.user) });
+}
+
+export async function getHospitalAdminInvitation(request, response) {
+  const token = String(request.query.token || "").trim();
+  if (!token || token.length < 32) {
+    throw new AppError(400, "A valid activation token is required.");
+  }
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const user = await User.findOne({
+    invitationTokenHash: tokenHash,
+    role: "hospital_admin",
+    accountStatus: "pending_activation",
+    invitationExpiresAt: { $gt: new Date() },
+  }).populate("hospital", "name hospitalName shortName verificationStatus address.city");
+
+  if (!user || !user.hospital) {
+    throw new AppError(404, "This Hospital Admin invitation is invalid or has expired.");
+  }
+  if (user.hospital.verificationStatus && user.hospital.verificationStatus !== "approved") {
+    throw new AppError(409, "This hospital registration is not currently approved for activation.");
+  }
+
+  return response.json({
+    invitation: {
+      name: user.name,
+      email: user.email,
+      phone: user.phone || "",
+      hospital: {
+        _id: user.hospital._id,
+        name: user.hospital.hospitalName || user.hospital.name,
+        shortName: user.hospital.shortName || "",
+        city: user.hospital.address?.city || "",
+      },
+    },
+  });
+}
+
+export async function activateHospitalAdmin(request, response) {
+  const tokenHash = createHash("sha256").update(request.body.token).digest("hex");
+  const user = await User.findOne({
+    invitationTokenHash: tokenHash,
+    role: "hospital_admin",
+    accountStatus: "pending_activation",
+    invitationExpiresAt: { $gt: new Date() },
+  }).select("+tokenVersion +invitationTokenHash +invitationExpiresAt");
+
+  if (!user) {
+    throw new AppError(404, "This Hospital Admin invitation link is invalid or has expired.");
+  }
+  const hospital = await Hospital.findById(user.hospital);
+  if (!hospital || (hospital.verificationStatus && hospital.verificationStatus !== "approved")) {
+    throw new AppError(409, "The assigned hospital must be approved before you can activate this account.");
+  }
+
+  user.passwordHash = await bcrypt.hash(request.body.password, 12);
+  if (request.body.name) user.name = request.body.name;
+  if (request.body.phone) user.phone = request.body.phone;
+  user.isActive = true;
+  user.accountStatus = "active";
+  user.activatedAt = new Date();
+  user.invitationTokenHash = undefined;
+  user.invitationExpiresAt = undefined;
+  user.lastLoginAt = new Date();
+  await user.save();
+
+  if (hospital.isActive !== true) {
+    hospital.isActive = true;
+    await hospital.save();
+  }
+
+  if (mongoose.connection.readyState === 1 || AuditLog.create?.mock) {
+    await AuditLog.create({
+      actor: user._id,
+      action: "hospital_admin.activated",
+      resourceType: "Hospital",
+      resourceId: hospital._id,
+      metadata: { hospitalId: hospital._id.toString(), userId: user._id.toString() },
+    });
+  }
+
+  return response.json({
+    token: issueToken(user),
+    user: publicUser(user),
+    hospital: {
+      _id: hospital._id,
+      name: hospital.hospitalName || hospital.name,
+      verificationStatus: hospital.verificationStatus,
+      isActive: hospital.isActive,
+    },
+  });
 }

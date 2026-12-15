@@ -2,6 +2,8 @@ import mongoose from "mongoose";
 import { randomBytes } from "node:crypto";
 import { BED_STATUSES, BED_TYPES } from "../constants/bed-management.js";
 import { ADMISSION_BED_TYPES, ADMISSION_STATUSES, ROOM_TYPES } from "../constants/admissions.js";
+import { HOSPITAL_DOCUMENT_TYPES, HOSPITAL_OWNERSHIPS, HOSPITAL_TYPES, HOSPITAL_VERIFICATION_STATUSES } from "../constants/hospitals.js";
+import { HALF_DAY_PERIODS, HOLIDAY_TYPES, LEAVE_STATUSES, LEAVE_TYPES, SCHEDULE_STATUSES, SCHEDULE_TYPES, WORKING_DAYS } from "../constants/schedules.js";
 import { PERMISSION_KEYS } from "../constants/permissions.js";
 
 const { Schema, model } = mongoose;
@@ -16,6 +18,12 @@ const userSchema = new Schema({
   role: { type: String, enum: ["patient", "doctor", "nurse", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"], default: "patient", required: true },
   hospital: { type: Schema.Types.ObjectId, ref: "Hospital", default: null },
   permissionOverrides: { type: [{ type: String, enum: PERMISSION_KEYS }], default: undefined, select: false },
+  accountStatus: { type: String, enum: ["active", "pending_activation", "suspended"], default: "active", index: true },
+  invitationTokenHash: { type: String, select: false },
+  invitationExpiresAt: { type: Date, select: false },
+  invitedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  invitedAt: { type: Date, default: null },
+  activatedAt: { type: Date, default: null },
   isActive: { type: Boolean, default: true },
   failedLoginAttempts: { type: Number, default: 0, select: false },
   lockedUntil: { type: Date, default: null, select: false },
@@ -80,20 +88,89 @@ const patientSchema = new Schema({
   favoriteHospitals: [{ type: Schema.Types.ObjectId, ref: "Hospital" }],
 }, options);
 
+const hospitalDocumentSchema = new Schema({
+  docType: { type: String, enum: HOSPITAL_DOCUMENT_TYPES, required: true },
+  title: { type: String, required: true, trim: true, maxlength: 160 },
+  originalName: { type: String, required: true, trim: true, maxlength: 160 },
+  mimeType: { type: String, enum: ["application/pdf", "image/jpeg", "image/png"], required: true },
+  bytes: { type: Number, required: true, min: 1 },
+  storageKey: { type: String, required: true, select: false },
+  uploadedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  uploadedAt: { type: Date, required: true, default: Date.now },
+}, { _id: true, versionKey: false });
+
+const integerCapacityField = {
+  type: Number,
+  min: 0,
+  max: 100000,
+  default: 0,
+  validate: { validator: (value) => value == null || Number.isInteger(value), message: "Capacity must be a whole number." },
+};
+
 const hospitalSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 120 },
-  image: { type: String, trim: true },
+  hospitalName: { type: String, trim: true, maxlength: 120 },
+  shortName: { type: String, trim: true, maxlength: 60 },
+  image: { type: String, trim: true, maxlength: 500 },
+  logo: { type: String, trim: true, maxlength: 500 },
+  coverImage: { type: String, trim: true, maxlength: 500 },
   images: [{ type: String, trim: true, maxlength: 500 }],
-  hospitalType: { type: String, enum: ["general", "multispecialty", "specialty", "clinic", "maternity", "pediatric"], default: "general", index: true },
-  ownership: { type: String, enum: ["government", "private"], default: null, index: true },
+  hospitalType: { type: String, enum: HOSPITAL_TYPES, default: "general", index: true },
+  ownership: { type: String, enum: [...HOSPITAL_OWNERSHIPS, null], default: null, index: true },
+  registrationNumber: { type: String, trim: true, uppercase: true, maxlength: 80 },
+  establishedYear: {
+    type: Number,
+    min: 1800,
+    max: 2100,
+    validate: { validator: (value) => value == null || Number.isInteger(value), message: "Established year must be a valid year." },
+  },
   facilities: [{ type: String, trim: true, maxlength: 100 }],
   services: [{ type: String, trim: true, maxlength: 100 }],
-  address: { line1: String, line2: String, city: String, region: String, postalCode: String, country: String },
-  phone: { type: String, trim: true },
-  email: { type: String, lowercase: true, trim: true },
-  description: { type: String, maxlength: 1000 },
+  address: {
+    line1: { type: String, trim: true, maxlength: 200 },
+    line2: { type: String, trim: true, maxlength: 200 },
+    landmark: { type: String, trim: true, maxlength: 160 },
+    city: { type: String, trim: true, maxlength: 80 },
+    district: { type: String, trim: true, maxlength: 80 },
+    region: { type: String, trim: true, maxlength: 80 },
+    state: { type: String, trim: true, maxlength: 80 },
+    postalCode: { type: String, trim: true, maxlength: 20 },
+    pinCode: { type: String, trim: true, maxlength: 20 },
+    country: { type: String, trim: true, maxlength: 80 },
+    googleMapsLocation: { type: String, trim: true, maxlength: 500 },
+  },
+  phone: { type: String, trim: true, maxlength: 30 },
+  email: { type: String, lowercase: true, trim: true, maxlength: 254 },
+  contact: {
+    officialPhone: { type: String, trim: true, maxlength: 30 },
+    alternativePhone: { type: String, trim: true, maxlength: 30 },
+    officialEmail: { type: String, lowercase: true, trim: true, maxlength: 254 },
+    websiteUrl: { type: String, trim: true, maxlength: 300 },
+    emergencyContactNumber: { type: String, trim: true, maxlength: 30 },
+    faxNumber: { type: String, trim: true, maxlength: 30 },
+  },
+  capacity: {
+    totalBedCapacity: integerCapacityField,
+    generalWardBeds: integerCapacityField,
+    privateRoomBeds: integerCapacityField,
+    semiPrivateRoomBeds: integerCapacityField,
+    icuBeds: integerCapacityField,
+    emergencyBeds: integerCapacityField,
+    operationTheatres: integerCapacityField,
+    rooms: integerCapacityField,
+    departments: integerCapacityField,
+    doctors: integerCapacityField,
+  },
+  description: { type: String, maxlength: 3000 },
   timeZone: { type: String, default: "Asia/Kolkata", maxlength: 80 },
   workingHours: { type: String, trim: true, maxlength: 200 },
+  workingHoursSchedule: {
+    openingTime: { type: String, trim: true, maxlength: 20 },
+    closingTime: { type: String, trim: true, maxlength: 20 },
+    emergencyAvailability: { type: Boolean, default: false },
+    weeklyHolidays: [{ type: String, trim: true, maxlength: 20 }],
+    is24x7: { type: Boolean, default: false },
+  },
   location: {
     latitude: { type: Number, min: -90, max: 90 },
     longitude: { type: Number, min: -180, max: 180 },
@@ -116,11 +193,60 @@ const hospitalSchema = new Schema({
   socialLinks: {
     facebook: { type: String, trim: true, maxlength: 300 },
     instagram: { type: String, trim: true, maxlength: 300 },
+    youtube: { type: String, trim: true, maxlength: 300 },
     linkedin: { type: String, trim: true, maxlength: 300 },
+    x: { type: String, trim: true, maxlength: 300 },
   },
+  documents: { type: [hospitalDocumentSchema], default: [] },
+  verificationStatus: { type: String, enum: HOSPITAL_VERIFICATION_STATUSES, default: "draft", index: true },
+  submittedAt: { type: Date, default: null },
+  submittedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  approvedAt: { type: Date, default: null },
+  approvedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  rejectedAt: { type: Date, default: null },
+  rejectedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  rejectionReason: { type: String, trim: true, maxlength: 1000 },
+  suspendedAt: { type: Date, default: null },
+  suspendedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  suspensionReason: { type: String, trim: true, maxlength: 1000 },
   contactDetailsVerified: { type: Boolean, default: false },
-  isActive: { type: Boolean, default: true },
+  isActive: { type: Boolean, default: true, index: true },
+  createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
 }, options);
+hospitalSchema.index(
+  { registrationNumber: 1 },
+  { unique: true, partialFilterExpression: { registrationNumber: { $type: "string" } } },
+);
+hospitalSchema.index({ verificationStatus: 1, isActive: 1, name: 1 });
+hospitalSchema.index({ "address.city": 1, hospitalType: 1, ownership: 1 });
+hospitalSchema.pre("validate", function syncHospitalAliases() {
+  if (this.hospitalName && !this.name) this.name = this.hospitalName;
+  if (this.name && !this.hospitalName) this.hospitalName = this.name;
+  if (this.logo && !this.image) this.image = this.logo;
+  if (this.image && !this.logo) this.logo = this.image;
+  if (typeof this.registrationNumber === "string") {
+    const trimmed = this.registrationNumber.trim().toUpperCase();
+    this.registrationNumber = trimmed || undefined;
+  }
+  if (this.address) {
+    if (this.address.state && !this.address.region) this.address.region = this.address.state;
+    if (this.address.region && !this.address.state) this.address.state = this.address.region;
+    if (this.address.pinCode && !this.address.postalCode) this.address.postalCode = this.address.pinCode;
+    if (this.address.postalCode && !this.address.pinCode) this.address.pinCode = this.address.postalCode;
+  }
+  if (this.contact) {
+    if (this.contact.officialPhone && !this.phone) this.phone = this.contact.officialPhone;
+    if (this.phone && !this.contact.officialPhone) this.contact.officialPhone = this.phone;
+    if (this.contact.officialEmail && !this.email) this.email = this.contact.officialEmail;
+    if (this.email && !this.contact.officialEmail) this.contact.officialEmail = this.email;
+    if (this.contact.emergencyContactNumber && !this.emergencyPhone) {
+      this.emergencyPhone = this.contact.emergencyContactNumber;
+    }
+    if (this.emergencyPhone && !this.contact.emergencyContactNumber) {
+      this.contact.emergencyContactNumber = this.emergencyPhone;
+    }
+  }
+});
 
 const departmentSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 100 },
@@ -234,8 +360,10 @@ const appointmentSchema = new Schema({
   doctor: { type: Schema.Types.ObjectId, ref: "Doctor", required: true, index: true },
   hospital: { type: Schema.Types.ObjectId, ref: "Hospital" },
   department: { type: Schema.Types.ObjectId, ref: "Department" },
+  scheduleId: { type: Schema.Types.ObjectId, ref: "DoctorSchedule", default: null, index: true },
   date: { type: Date, required: true, index: true },
   slot: { type: String, required: true, trim: true },
+  endTime: { type: String, trim: true },
   status: { type: String, enum: ["pending", "confirmed", "checked-in", "in-consultation", "rejected", "completed", "cancelled", "no-show"], default: "pending", index: true },
   visitType: { type: String, enum: ["in-person", "online"], default: "in-person" },
   reasonForVisit: { type: String, trim: true, maxlength: 1000 },
@@ -460,6 +588,71 @@ const receptionistAttendanceSchema = new Schema({
 }, options);
 receptionistAttendanceSchema.index({ receptionist: 1, createdAt: -1 });
 
+const doctorScheduleSchema = new Schema({
+  hospitalId: { type: Schema.Types.ObjectId, ref: "Hospital", required: true, index: true },
+  departmentId: { type: Schema.Types.ObjectId, ref: "Department", required: true, index: true },
+  doctorId: { type: Schema.Types.ObjectId, ref: "Doctor", required: true, index: true },
+  scheduleType: { type: String, enum: SCHEDULE_TYPES, required: true, default: "regular" },
+  workingDays: {
+    type: [{ type: String, enum: WORKING_DAYS }],
+    required: true,
+    validate: {
+      validator: (days) => Array.isArray(days) && days.length > 0,
+      message: "Select at least one working day.",
+    },
+  },
+  startTime: { type: String, required: true, match: /^(?:[01]\d|2[0-3]):[0-5]\d$/ },
+  endTime: { type: String, required: true, match: /^(?:[01]\d|2[0-3]):[0-5]\d$/ },
+  breakStartTime: { type: String, trim: true, match: /^(?:[01]\d|2[0-3]):[0-5]\d$/, default: "" },
+  breakEndTime: { type: String, trim: true, match: /^(?:[01]\d|2[0-3]):[0-5]\d$/, default: "" },
+  slotDuration: { type: Number, required: true, min: 5, max: 120, default: 15, validate: Number.isInteger },
+  consultationFee: { type: Number, required: true, min: 0, max: 100000, default: 0 },
+  effectiveStartDate: { type: Date, required: true, index: true },
+  effectiveEndDate: { type: Date, default: null, index: true },
+  status: { type: String, enum: SCHEDULE_STATUSES, default: "active", index: true },
+  notes: { type: String, trim: true, maxlength: 500 },
+  createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  updatedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+}, options);
+doctorScheduleSchema.index({ hospitalId: 1, status: 1, doctorId: 1 });
+doctorScheduleSchema.index({ hospitalId: 1, departmentId: 1, status: 1 });
+doctorScheduleSchema.index({ doctorId: 1, status: 1, effectiveStartDate: 1, effectiveEndDate: 1 });
+
+const doctorLeaveSchema = new Schema({
+  hospitalId: { type: Schema.Types.ObjectId, ref: "Hospital", required: true, index: true },
+  departmentId: { type: Schema.Types.ObjectId, ref: "Department", required: true },
+  doctorId: { type: Schema.Types.ObjectId, ref: "Doctor", required: true, index: true },
+  leaveType: { type: String, enum: LEAVE_TYPES, required: true, default: "full_day" },
+  halfDayPeriod: { type: String, enum: [...HALF_DAY_PERIODS, null], default: null },
+  startDate: { type: Date, required: true, index: true },
+  endDate: { type: Date, required: true, index: true },
+  startTime: { type: String, trim: true, default: "" },
+  endTime: { type: String, trim: true, default: "" },
+  reason: { type: String, required: true, trim: true, minlength: 3, maxlength: 1000 },
+  status: { type: String, enum: LEAVE_STATUSES, default: "pending", index: true },
+  requestedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  reviewedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  reviewedAt: { type: Date, default: null },
+  reviewNote: { type: String, trim: true, maxlength: 500 },
+}, options);
+doctorLeaveSchema.index({ hospitalId: 1, status: 1, startDate: 1, endDate: 1 });
+doctorLeaveSchema.index({ doctorId: 1, status: 1, startDate: 1, endDate: 1 });
+
+const hospitalHolidaySchema = new Schema({
+  hospitalId: { type: Schema.Types.ObjectId, ref: "Hospital", required: true, index: true },
+  name: { type: String, required: true, trim: true, minlength: 2, maxlength: 120 },
+  date: { type: Date, required: true, index: true },
+  holidayType: { type: String, enum: HOLIDAY_TYPES, default: "hospital" },
+  description: { type: String, trim: true, maxlength: 500 },
+  isRecurringAnnual: { type: Boolean, default: false },
+  isActive: { type: Boolean, default: true, index: true },
+  createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+}, options);
+hospitalHolidaySchema.index(
+  { hospitalId: 1, date: 1 },
+  { unique: true, partialFilterExpression: { isActive: true } },
+);
+
 export const User = mongoose.models.User || model("User", userSchema);
 export const RolePermissionPolicy = mongoose.models.RolePermissionPolicy || model("RolePermissionPolicy", rolePermissionPolicySchema);
 export const Patient = mongoose.models.Patient || model("Patient", patientSchema);
@@ -474,6 +667,9 @@ export const Appointment = mongoose.models.Appointment || model("Appointment", a
 export const ClinicQueue = mongoose.models.ClinicQueue || model("ClinicQueue", clinicQueueSchema);
 export const Availability = mongoose.models.Availability || model("Availability", availabilitySchema, "doctoravailabilities");
 export const DoctorAvailability = Availability;
+export const DoctorSchedule = mongoose.models.DoctorSchedule || model("DoctorSchedule", doctorScheduleSchema);
+export const DoctorLeave = mongoose.models.DoctorLeave || model("DoctorLeave", doctorLeaveSchema);
+export const HospitalHoliday = mongoose.models.HospitalHoliday || model("HospitalHoliday", hospitalHolidaySchema);
 export const Payment = mongoose.models.Payment || model("Payment", paymentSchema);
 export const MedicalRecord = mongoose.models.MedicalRecord || model("MedicalRecord", medicalRecordSchema);
 export const MedicalAccessLog = mongoose.models.MedicalAccessLog || model("MedicalAccessLog", medicalAccessLogSchema);

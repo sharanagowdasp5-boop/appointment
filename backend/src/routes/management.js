@@ -5,10 +5,29 @@ import { getAdminRoutePermission } from "../constants/permissions.js";
 import { userHasPermission } from "../helpers/permissions.js";
 import { doctorsRouter, hospitalsRouter } from "./doctors.js";
 import { receiveDepartmentImage, receiveDoctorImage, receiveHospitalImage } from "../services/doctor-images.js";
+import { receiveHospitalDocument, receiveHospitalMedia } from "../services/hospital-files.js";
 import { buildBedAvailabilitySnapshot } from "../services/bed-availability.js";
-import { managementHandler1, managementHandler2, managementHandler3, managementHandler4, managementHandler5, managementHandler6, managementHandler7, managementHandler8, managementHandler9, managementHandler10, managementHandler11, managementHandler12, managementHandler13, managementHandler14, managementHandler15, managementHandler16, managementHandler17, managementHandler18, managementHandler19, managementHandler20, managementHandler21, managementHandler22, managementHandler23, managementHandler24, managementHandler25, managementHandler26, managementHandler27, managementHandler28, managementHandler29, managementHandler30, managementHandler31, managementHandler32, managementHandler33, managementHandler34, managementHandler35, managementHandler36, managementHandler37, managementHandler38, managementHandler39, managementHandler40, managementHandler41, managementHandler42, managementHandler43, managementHandler44, managementHandler45, managementHandler46, managementHandler47 } from "../controllers/management.js";
+import { managementHandler1, managementHandler2, managementHandler3, managementHandler4, managementHandler5, managementHandler6, managementHandler8, managementHandler9, managementHandler10, managementHandler11, managementHandler14, managementHandler15, managementHandler16, managementHandler17, managementHandler18, managementHandler19, managementHandler20, managementHandler21, managementHandler22, managementHandler23, managementHandler24, managementHandler25, managementHandler26, managementHandler27, managementHandler28, managementHandler29, managementHandler30, managementHandler31, managementHandler32, managementHandler33, managementHandler34, managementHandler35, managementHandler36, managementHandler37, managementHandler38, managementHandler39, managementHandler40, managementHandler41, managementHandler42, managementHandler43, managementHandler44, managementHandler45, managementHandler46, managementHandler47 } from "../controllers/management.js";
+import {
+  activateHospital,
+  approveHospital,
+  createRegisteredHospital,
+  deleteHospitalDocument,
+  downloadHospitalDocument,
+  getHospitalDetails,
+  inviteHospitalAdmin,
+  listRegisteredHospitals,
+  rejectHospital,
+  resendHospitalAdminInvite,
+  submitHospitalForVerification,
+  suspendHospital,
+  updateRegisteredHospital,
+  uploadHospitalCoverImage,
+  uploadHospitalDocument,
+  uploadHospitalLogo,
+} from "../controllers/hospitals-registration.js";
 import { getStaffPermissionOverride, listRolePermissionPolicies, updateRolePermissionPolicy, updateStaffPermissionOverride } from "../controllers/permissions.js";
-import { createPatientSchema, hospitalAddressSchema, hospitalListQuerySchema, hospitalLocationSchema, managementRequestSchema1, managementRequestSchema2, managementRequestSchema3, managementRequestSchema4, managementRequestSchema5, managementRequestSchema6, managementRequestSchema7, managementRequestSchema8, managementRequestSchema9, managementRequestSchema10, managementRequestSchema11, managementRequestSchema12, managementRequestSchema13, managementRequestSchema14, managementRequestSchema15, patientAddressSchema, patientDetailsSchema, socialLinksSchema, socialUrlSchema, timeZoneSchema, updatePatientSchema } from "../validators/management.js";
+import { createPatientSchema, hospitalAddressSchema, hospitalDecisionSchema, hospitalListQuerySchema, hospitalLocationSchema, inviteHospitalAdminSchema, managementRequestSchema1, managementRequestSchema2, managementRequestSchema3, managementRequestSchema4, managementRequestSchema5, managementRequestSchema6, managementRequestSchema7, managementRequestSchema8, managementRequestSchema9, managementRequestSchema10, managementRequestSchema11, managementRequestSchema12, managementRequestSchema13, managementRequestSchema14, managementRequestSchema15, patientAddressSchema, patientDetailsSchema, socialLinksSchema, socialUrlSchema, timeZoneSchema, updatePatientSchema } from "../validators/management.js";
 import { bedInventoryInputSchema } from "../validators/bed-availability.js";
 import { rolePermissionPolicySchema, userPermissionOverrideSchema } from "../validators/permissions.js";
 
@@ -47,7 +66,9 @@ adminRouter.patch("/payments/:id/cash-collected", authorize("receptionist", "sta
 
 adminRouter.get("/medical-records/overview", authorize("staff_admin", "admin", "super_admin", "hospital_admin"), asyncHandler(managementHandler6));
 
-adminRouter.get("/hospitals", validate(hospitalListQuerySchema, "query"), asyncHandler(managementHandler7));
+adminRouter.get("/hospitals", validate(hospitalListQuerySchema, "query"), asyncHandler(listRegisteredHospitals));
+
+adminRouter.get("/hospitals/:id", asyncHandler(getHospitalDetails));
 
 adminRouter.get("/departments", asyncHandler(managementHandler38));
 
@@ -59,13 +80,37 @@ adminRouter.post("/specializations", validate(managementRequestSchema1), asyncHa
 
 adminRouter.patch("/specializations/:id", validate(managementRequestSchema2), asyncHandler(managementHandler11));
 
-adminRouter.post("/hospitals", authorize("staff_admin", "admin", "super_admin"), validate(managementRequestSchema3), asyncHandler(managementHandler12));
+adminRouter.post("/hospitals", authorize("staff_admin", "admin", "super_admin"), validate(managementRequestSchema3), asyncHandler(createRegisteredHospital));
 
-adminRouter.patch("/hospitals/:id", validate(managementRequestSchema4), asyncHandler(managementHandler13));
+adminRouter.patch("/hospitals/:id", validate(managementRequestSchema4), asyncHandler(updateRegisteredHospital));
 
 adminRouter.post("/hospitals/:id/image", receiveHospitalImage, asyncHandler(managementHandler39));
 
+adminRouter.post("/hospitals/:id/logo", authorize("staff_admin", "admin", "super_admin"), receiveHospitalMedia("logo"), asyncHandler(uploadHospitalLogo));
+
+adminRouter.post("/hospitals/:id/cover-image", authorize("staff_admin", "admin", "super_admin"), receiveHospitalMedia("cover image"), asyncHandler(uploadHospitalCoverImage));
+
 adminRouter.post("/hospitals/:id/gallery", receiveHospitalImage, asyncHandler(managementHandler43));
+
+adminRouter.post("/hospitals/:id/documents", authorize("staff_admin", "admin", "super_admin"), receiveHospitalDocument, asyncHandler(uploadHospitalDocument));
+
+adminRouter.get("/hospitals/:id/documents/:docId", authorize("staff_admin", "admin", "super_admin"), asyncHandler(downloadHospitalDocument));
+
+adminRouter.delete("/hospitals/:id/documents/:docId", authorize("staff_admin", "admin", "super_admin"), asyncHandler(deleteHospitalDocument));
+
+adminRouter.post("/hospitals/:id/submit", authorize("staff_admin", "admin", "super_admin"), asyncHandler(submitHospitalForVerification));
+
+adminRouter.post("/hospitals/:id/approve", authorize("staff_admin", "admin", "super_admin"), validate(hospitalDecisionSchema), asyncHandler(approveHospital));
+
+adminRouter.post("/hospitals/:id/reject", authorize("staff_admin", "admin", "super_admin"), validate(hospitalDecisionSchema), asyncHandler(rejectHospital));
+
+adminRouter.post("/hospitals/:id/suspend", authorize("staff_admin", "admin", "super_admin"), validate(hospitalDecisionSchema), asyncHandler(suspendHospital));
+
+adminRouter.post("/hospitals/:id/activate", authorize("staff_admin", "admin", "super_admin"), asyncHandler(activateHospital));
+
+adminRouter.post("/hospitals/:id/invite-admin", authorize("staff_admin", "admin", "super_admin"), validate(inviteHospitalAdminSchema), asyncHandler(inviteHospitalAdmin));
+
+adminRouter.post("/hospitals/:id/admins/:userId/resend-invite", authorize("staff_admin", "admin", "super_admin"), asyncHandler(resendHospitalAdminInvite));
 
 adminRouter.delete("/hospitals/:id", authorize("staff_admin", "admin", "super_admin"), asyncHandler(managementHandler44));
 

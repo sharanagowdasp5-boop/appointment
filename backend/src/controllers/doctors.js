@@ -1,9 +1,10 @@
-import { Appointment, Doctor, DoctorAvailability, Hospital, Review } from "../models/index.js";
+import { Appointment, Doctor, DoctorAvailability, DoctorSchedule, Hospital, Review } from "../models/index.js";
 import { AppError, asyncHandler, authorize, objectId, requireAuth, requirePatient, validate } from "../middleware/index.js";
 import { hospitalClock, isPastSlot } from "../helpers/time.js";
 import { approximateTravelMinutes, distanceInKilometers } from "../helpers/geo.js";
 import { receiveDoctorImage, uploadDoctorImage } from "../services/doctor-images.js";
 import { publishAvailabilityUpdate } from "../services/appointment-events.js";
+import { canQueryModel, generateDoctorAvailabilityRange } from "../services/schedule-engine.js";
 import { validDaySchema } from "../validators/doctors.js";
 
 const dayStart = (value) => new Date(`${value}T00:00:00.000Z`);
@@ -49,6 +50,25 @@ export async function doctorsHandler1(request, response) {
     if (schedule.slots.some((slot) => !slot.isBooked && !isPastSlot(schedule.date, slot.startAt, timeZone))) {
       availableDoctorIds.add(doctor._id.toString());
     }
+  }
+  if (canQueryModel(DoctorSchedule, "find")) {
+    await Promise.all(
+      doctors
+        .filter((doctor) => !availableDoctorIds.has(doctor._id.toString()))
+        .map(async (doctor) => {
+          const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
+          const localToday = hospitalClock(timeZone).date;
+          const days = await generateDoctorAvailabilityRange({
+            doctor,
+            fromStr: localToday,
+            toStr: shiftDay(localToday, 6),
+            timeZone,
+          });
+          if (days.some((day) => !day.isBlocked && day.slots.some((slot) => !slot.isBooked))) {
+            availableDoctorIds.add(doctor._id.toString());
+          }
+        }),
+    );
   }
   const availableDoctors = doctors.filter((doctor) => availableDoctorIds.has(doctor._id.toString()));
   return response.json({ doctors: availableDoctors });
@@ -273,6 +293,15 @@ export async function doctorsHandler8(request, response) {
   const doctor = await Doctor.findOne({ _id: id.data, ...approvedDoctorFilter }).populate("hospital", "timeZone");
   if (!doctor) throw new AppError(404, "Doctor was not found.");
   const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
+  if (canQueryModel(DoctorSchedule, "find")) {
+    const availability = await generateDoctorAvailabilityRange({
+      doctor,
+      fromStr: from.data,
+      toStr: to.data,
+      timeZone,
+    });
+    return response.json({ availability });
+  }
   const days = await DoctorAvailability.find({ doctor: id.data, date: { $gte: start, $lte: end } }).sort({ date: 1 }).select("date isBlocked blockReason slots.startAt slots.isBooked");
   const availability = days.map((day) => ({
     date: day.date,
@@ -327,6 +356,12 @@ export async function doctorsHandler10(request, response) {
 export async function doctorsHandler11(_request, response) {
   const hospitals = await Hospital.find({ isActive: true, contactDetailsVerified: true }).sort({ name: 1 }).lean();
   for (const hospital of hospitals) {
+    hospital.hasVerifiedNabhCertificate = Boolean(
+      hospital.verificationStatus === "approved"
+      && Array.isArray(hospital.documents)
+      && hospital.documents.some((doc) => doc.documentType === "nabh_certificate"),
+    );
+    delete hospital.documents;
     if (hospital.contactDetailsVerified) continue;
     delete hospital.address;
     delete hospital.phone;

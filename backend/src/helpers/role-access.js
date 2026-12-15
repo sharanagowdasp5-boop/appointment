@@ -6,6 +6,7 @@ const hospitalAdminRoutes = [
   ["GET", /^\/payments\/?$/],
   ["PATCH", new RegExp(`^/payments/${objectIdPattern}/cash-collected/?$`, "i")],
   ["GET", /^\/hospitals\/?$/],
+  ["GET", new RegExp(`^/hospitals/${objectIdPattern}/?$`, "i")],
   ["PATCH", new RegExp(`^/hospitals/${objectIdPattern}/?$`, "i")],
   ["POST", new RegExp(`^/hospitals/${objectIdPattern}/(?:image|gallery)/?$`, "i")],
   ["PATCH", new RegExp(`^/hospitals/${objectIdPattern}/beds/?$`, "i")],

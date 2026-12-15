@@ -1,4 +1,4 @@
-import { Appointment, AuditLog, Doctor, DoctorAvailability, MedicalAccessLog, Notification, Patient, Payment, User } from "../models/index.js";
+import { Appointment, AuditLog, Doctor, DoctorAvailability, DoctorSchedule, MedicalAccessLog, Notification, Patient, Payment, User } from "../models/index.js";
 import { AppError, asyncHandler, authorize, objectId, requireAuth, requirePatient, validate } from "../middleware/index.js";
 import { hospitalClock, isPastSlot } from "../helpers/time.js";
 import { assignedHospitalId } from "../helpers/role-access.js";
@@ -6,6 +6,15 @@ import { publishAppointmentUpdate } from "../services/appointment-events.js";
 import { cancelUnpaidAppointmentPayments } from "../services/payment-events.js";
 import { appointmentTransitions, rescheduleHistory, transitionUpdate } from "../services/appointment-workflow.js";
 import { activeQueueStatuses, allocateQueueToken, claimQueueForConsultation, findNextCallableAppointment, getQueueSnapshot, notifyQueueApproachingPatients, publishClinicQueueUpdate, releaseQueueConsultation, setQueuePaused } from "../services/clinic-queue.js";
+import {
+  buildAlternativeSlotsFromDays,
+  canQueryModel,
+  ensureMaterializedDayAvailability,
+  generateDoctorAvailabilityRange,
+  resolveBookingSlotContext,
+  runWithOptionalTransaction,
+  shiftDateStr,
+} from "../services/schedule-engine.js";
 import { isE164PhoneNumber, isWhatsAppConfigured, sendAppointmentBookingSlip } from "../services/whatsapp.js";
 
 const atMidnightUtc = (value) => new Date(`${value}T00:00:00.000Z`);
@@ -29,7 +38,23 @@ async function releaseSlot(doctor, date, slot, appointmentId) {
     { $set: { "slots.$.isBooked": false, "slots.$.appointment": null } },
   );
 }
-async function findAlternativeSlots(doctorId, timeZone, fromDate, limit = 6) {
+async function findAlternativeSlots(doctorOrId, timeZone, fromDate, limit = 6) {
+  const doctorId = doctorOrId?._id || doctorOrId;
+  if (canQueryModel(DoctorSchedule, "find")) {
+    const doctorObj = typeof doctorOrId === "object" && doctorOrId?._id
+      ? doctorOrId
+      : await Doctor.findById(doctorId).select("_id hospital averageConsultationMinutes consultationFee fees");
+    if (doctorObj) {
+      const days = await generateDoctorAvailabilityRange({
+        doctor: doctorObj,
+        fromStr: fromDate,
+        toStr: shiftDateStr(fromDate, 7),
+        timeZone,
+      });
+      const generatedAlternatives = buildAlternativeSlotsFromDays(days, timeZone, limit);
+      if (generatedAlternatives.length > 0) return generatedAlternatives;
+    }
+  }
   const start = atMidnightUtc(fromDate);
   const end = new Date(start.valueOf() + 7 * 86400000);
   const days = await DoctorAvailability.find({
@@ -367,81 +392,130 @@ export async function appointmentsHandler7(request, response) {
 }
 
 export async function appointmentsHandler8(request, response) {
-  const { doctorId, slot, visitType, paymentMethod, patientDetails } = request.body;
+  const { doctorId, scheduleId, slot, visitType, paymentMethod, patientDetails } = request.body;
   const date = atMidnightUtc(request.body.date);
   if (date < atMidnightUtc(new Date().toISOString().slice(0, 10))) throw new AppError(400, "Appointments must be booked for today or a future date.");
   const doctor = await Doctor.findOne({
     _id: doctorId,
     isActive: true,
     $or: [{ approvalStatus: "approved" }, { approvalStatus: { $exists: false } }],
-  }).populate("hospital", "timeZone");
+  }).populate("hospital", "name timeZone");
   if (!doctor) throw new AppError(404, "Doctor was not found.");
-  if (isPastSlot(request.body.date, slot, doctor.hospital?.timeZone || "Asia/Kolkata")) throw new AppError(400, "Choose an appointment time in the future.");
-  const appointmentId = new Appointment()._id;
-  const availability = await DoctorAvailability.findOneAndUpdate(
-    { doctor: doctor._id, date, isBlocked: { $ne: true }, slots: { $elemMatch: { startAt: slot, isBooked: false } } },
-    { $set: { "slots.$.isBooked": true, "slots.$.appointment": appointmentId } },
-    { new: true },
-  );
-  if (!availability) {
-    const alternatives = await findAlternativeSlots(doctor._id, doctor.hospital?.timeZone || "Asia/Kolkata", request.body.date);
-    throw new AppError(409, "That time is no longer available. Choose one of these openings or check another date.", { alternatives });
+  const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
+  if (isPastSlot(request.body.date, slot, timeZone)) throw new AppError(400, "Choose an appointment time in the future.");
+
+  const slotContext = await resolveBookingSlotContext({
+    doctor,
+    dateStr: request.body.date,
+    slot,
+    timeZone,
+  });
+  if (slotContext.blocked) {
+    const alternatives = await findAlternativeSlots(doctor, timeZone, request.body.date);
+    throw new AppError(409, slotContext.reason, { alternatives });
   }
-  const activeSlotKey = `${doctor._id.toString()}:${date.toISOString().slice(0, 10)}:${slot}`;
-  let appointment;
-  try {
-    const queueToken = await allocateQueueToken(doctor._id, date);
-    appointment = await Appointment.create({
-      _id: appointmentId,
-      patient: request.patient._id,
-      doctor: doctor._id,
-      hospital: doctor.hospital?._id || doctor.hospital,
-      department: doctor.department,
+  if (slotContext.hasActiveSchedule && slotContext.generatedSlots.length > 0) {
+    await ensureMaterializedDayAvailability({
+      doctorId: doctor._id,
       date,
-      slot,
-      visitType: visitType || "in-person",
-      reasonForVisit: request.body.reasonForVisit,
-      patientDetails: {
-        fullName: patientDetails.fullName,
-        phone: patientDetails.phone,
-        email: patientDetails.email,
-        age: patientDetails.age,
-        whatsappConsent: patientDetails.whatsappConsent,
-        ...(patientDetails.whatsappConsent ? { whatsappConsentAt: new Date() } : {}),
-        addressType: patientDetails.addressType,
-        address: patientDetails.address,
-        ...(patientDetails.locationConsent && patientDetails.location
-          ? { location: { ...patientDetails.location, sharedAt: new Date() } }
-          : {}),
-      },
-      priority: "normal",
-      queueToken,
-      amount: doctor.fees,
-      paymentMethod,
-      paymentStatus: paymentMethod === "cash-at-hospital" ? "pending" : "unpaid",
-      status: "pending",
-      activeSlotKey,
-      statusHistory: [{ status: "pending", action: "created", changedBy: request.user._id }],
+      generatedSlots: slotContext.generatedSlots,
     });
-    if (paymentMethod === "cash-at-hospital") {
-      await Payment.create({
-        appointment: appointment._id,
+  }
+
+  const appointmentId = new Appointment()._id;
+  const activeSlotKey = `${doctor._id.toString()}:${date.toISOString().slice(0, 10)}:${slot}`;
+  const consultationFee = slotContext.matchedSlot?.consultationFee ?? doctor.consultationFee ?? doctor.fees ?? 0;
+
+  let appointment;
+  let slotWasReserved = false;
+  let usedTransaction = false;
+
+  try {
+    await runWithOptionalTransaction(async (session) => {
+      usedTransaction = Boolean(session);
+      const availability = await DoctorAvailability.findOneAndUpdate(
+        { doctor: doctor._id, date, isBlocked: { $ne: true }, slots: { $elemMatch: { startAt: slot, isBooked: false } } },
+        { $set: { "slots.$.isBooked": true, "slots.$.appointment": appointmentId } },
+        session ? { new: true, session } : { new: true },
+      );
+      if (!availability) {
+        const alternatives = await findAlternativeSlots(doctor, timeZone, request.body.date);
+        throw new AppError(409, "That time is no longer available. Choose one of these openings or check another date.", { alternatives });
+      }
+      slotWasReserved = true;
+
+      const queueToken = await allocateQueueToken(doctor._id, date);
+      const appointmentPayload = {
+        _id: appointmentId,
         patient: request.patient._id,
+        doctor: doctor._id,
+        hospital: doctor.hospital?._id || doctor.hospital,
+        department: doctor.department,
+        scheduleId: scheduleId || slotContext.matchedSlot?.scheduleId || null,
+        date,
+        slot,
+        ...(slotContext.matchedSlot?.endTime ? { endTime: slotContext.matchedSlot.endTime } : {}),
+        visitType: visitType || "in-person",
+        reasonForVisit: request.body.reasonForVisit,
+        patientDetails: {
+          fullName: patientDetails.fullName,
+          phone: patientDetails.phone,
+          email: patientDetails.email,
+          age: patientDetails.age,
+          whatsappConsent: patientDetails.whatsappConsent,
+          ...(patientDetails.whatsappConsent ? { whatsappConsentAt: new Date() } : {}),
+          addressType: patientDetails.addressType,
+          address: patientDetails.address,
+          ...(patientDetails.locationConsent && patientDetails.location
+            ? { location: { ...patientDetails.location, sharedAt: new Date() } }
+            : {}),
+        },
+        priority: "normal",
+        queueToken,
+        amount: consultationFee,
         paymentMethod,
-        provider: "manual",
-        amount: appointment.amount,
-        currency: "INR",
+        paymentStatus: paymentMethod === "cash-at-hospital" ? "pending" : "unpaid",
         status: "pending",
-        activePaymentKey: appointment._id.toString(),
-        statusHistory: [{ status: "pending", changedBy: request.user._id, reason: "Cash at Hospital selected." }],
-      });
-    }
+        activeSlotKey,
+        statusHistory: [{ status: "pending", action: "created", changedBy: request.user._id }],
+      };
+
+      if (session) {
+        const [created] = await Appointment.create([appointmentPayload], { session });
+        appointment = created;
+      } else {
+        appointment = await Appointment.create(appointmentPayload);
+      }
+
+      if (paymentMethod === "cash-at-hospital") {
+        const paymentPayload = {
+          appointment: appointment._id,
+          patient: request.patient._id,
+          paymentMethod,
+          provider: "manual",
+          amount: appointment.amount,
+          currency: "INR",
+          status: "pending",
+          activePaymentKey: appointment._id.toString(),
+          statusHistory: [{ status: "pending", changedBy: request.user._id, reason: "Cash at Hospital selected." }],
+        };
+        if (session) {
+          await Payment.create([paymentPayload], { session });
+        } else {
+          await Payment.create(paymentPayload);
+        }
+      }
+    });
   } catch (error) {
-    if (appointment) {
-      await Appointment.deleteOne({ _id: appointmentId });
-      await Payment.deleteOne({ appointment: appointmentId, paymentMethod: "cash-at-hospital", status: "pending" });
+    if (!usedTransaction) {
+      if (appointment) {
+        await Appointment.deleteOne({ _id: appointmentId });
+        await Payment.deleteOne({ appointment: appointmentId, paymentMethod: "cash-at-hospital", status: "pending" });
+      }
+      if (slotWasReserved) {
+        await releaseSlot(doctor._id, date, slot, appointmentId);
+      }
     }
-    await releaseSlot(doctor._id, date, slot, appointmentId);
     throw error;
   }
   await publishAppointmentUpdate(appointment, {
@@ -569,13 +643,30 @@ export async function appointmentsHandler12(request, response) {
   if (isPastSlot(appointment.date, appointment.slot, timeZone)) throw new AppError(400, "Past appointments can’t be rescheduled.");
   if (isPastSlot(request.body.date, nextSlot, timeZone)) throw new AppError(400, "Choose a future appointment time.");
   if (appointment.date.toISOString() === nextDate.toISOString() && appointment.slot === nextSlot) throw new AppError(400, "Choose a different appointment time.");
+  const slotContext = await resolveBookingSlotContext({
+    doctor,
+    dateStr: request.body.date,
+    slot: nextSlot,
+    timeZone,
+  });
+  if (slotContext.blocked) {
+    const alternatives = await findAlternativeSlots(doctor, timeZone, request.body.date);
+    throw new AppError(409, slotContext.reason, { alternatives });
+  }
+  if (slotContext.hasActiveSchedule && slotContext.generatedSlots.length > 0) {
+    await ensureMaterializedDayAvailability({
+      doctorId: appointment.doctor,
+      date: nextDate,
+      generatedSlots: slotContext.generatedSlots,
+    });
+  }
   const newReservation = await DoctorAvailability.findOneAndUpdate(
     { doctor: appointment.doctor, date: nextDate, isBlocked: { $ne: true }, slots: { $elemMatch: { startAt: nextSlot, isBooked: false } } },
     { $set: { "slots.$.isBooked": true, "slots.$.appointment": appointment._id } },
     { new: true },
   );
   if (!newReservation) {
-    const alternatives = await findAlternativeSlots(appointment.doctor, timeZone, request.body.date);
+    const alternatives = await findAlternativeSlots(doctor, timeZone, request.body.date);
     throw new AppError(409, "That time is no longer available. Choose one of these openings or check another date.", { alternatives });
   }
   let nextQueueToken;
@@ -633,13 +724,30 @@ export async function appointmentsHandler13(request, response) {
   const timeZone = doctor.hospital?.timeZone || "Asia/Kolkata";
   if (isPastSlot(request.body.date, request.body.slot, timeZone)) throw new AppError(400, "Choose a future follow-up time.");
   const followUpId = new Appointment()._id;
+  const slotContext = await resolveBookingSlotContext({
+    doctor,
+    dateStr: request.body.date,
+    slot: request.body.slot,
+    timeZone,
+  });
+  if (slotContext.blocked) {
+    const alternatives = await findAlternativeSlots(doctor, timeZone, request.body.date);
+    throw new AppError(409, slotContext.reason, { alternatives });
+  }
+  if (slotContext.hasActiveSchedule && slotContext.generatedSlots.length > 0) {
+    await ensureMaterializedDayAvailability({
+      doctorId: doctor._id,
+      date,
+      generatedSlots: slotContext.generatedSlots,
+    });
+  }
   const reservation = await DoctorAvailability.findOneAndUpdate(
     { doctor: doctor._id, date, isBlocked: { $ne: true }, slots: { $elemMatch: { startAt: request.body.slot, isBooked: false } } },
     { $set: { "slots.$.isBooked": true, "slots.$.appointment": followUpId } },
     { new: true },
   );
   if (!reservation) {
-    const alternatives = await findAlternativeSlots(doctor._id, timeZone, request.body.date);
+    const alternatives = await findAlternativeSlots(doctor, timeZone, request.body.date);
     throw new AppError(409, "That follow-up time is no longer available. Choose another opening.", { alternatives });
   }
   let followUp;
