@@ -8,6 +8,7 @@ import DoctorImage from "../Components/DoctorImage";
 import DoctorCardSkeleton from "../Components/DoctorCardSkeleton";
 import heroCareTeam from "../assets/header_img.png";
 
+const MotionLink = motion.create(Link);
 const specialtyIcons = ["✚", "♡", "✳", "☼", "⌘", "✿"];
 const specialtyTints = ["mint", "rose", "lilac", "yellow", "blue", "peach"];
 
@@ -51,7 +52,7 @@ export default function Home() {
   return (
     <div className="home-page">
       <section className="hero-panel">
-        <motion.div className="hero-copy" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, ease: "easeOut" }}>
+        <motion.div className="hero-copy" initial={{ opacity: 0.96, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: "easeOut" }}>
           <div className="hero-pill"><span /> YOUR HEALTH, OUR PRIORITY</div>
           <h1>Quality healthcare<br />for a healthier <em>life.</em></h1>
           <p>Find trusted doctors, explore specialties, and book a visit with care that fits your life.</p>
@@ -69,7 +70,7 @@ export default function Home() {
             <p><strong>Simple, secure booking</strong><small>Choose a clinician and request a time online.</small></p>
           </div>
         </motion.div>
-        <motion.div className="hero-visual" initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.7, delay: 0.12, ease: "easeOut" }}>
+        <motion.div className="hero-visual" initial={{ opacity: 0.96, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.55, delay: 0.08, ease: "easeOut" }}>
           <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
           <img className="hero-team-photo" src={heroCareTeam} alt="MediBook doctors ready to help" />
           <div className="floating-card card-availability"><span className="availability-icon">✓</span><span><strong>Clear doctor profiles</strong><small>Compare specialties and experience</small></span></div>
@@ -79,21 +80,21 @@ export default function Home() {
       </section>
 
       <section className="home-feature-grid" aria-label="Explore MediBook care">
-        <Link className="home-feature-card" to="/hospitals">
+        <MotionLink className="home-feature-card" to="/hospitals" initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.28, delay: 0, ease: [0.16, 1, 0.3, 1] }} whileHover={{ y: -3 }} whileTap={{ scale: 0.99 }}>
           <span className="home-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 21h18M5 21V5l7-3v19M12 8h7v13M8 7h1M8 11h1M8 15h1M15 12h1M15 16h1" /></svg></span>
           <span><strong>Find a care location</strong><small>Explore hospitals and verified contact details.</small></span>
           <span className="home-feature-arrow" aria-hidden="true">↗</span>
-        </Link>
-        <Link className="home-feature-card" to="/doctors">
+        </MotionLink>
+        <MotionLink className="home-feature-card" to="/doctors" initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.28, delay: 0.05, ease: [0.16, 1, 0.3, 1] }} whileHover={{ y: -3 }} whileTap={{ scale: 0.99 }}>
           <span className="home-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4" /><path d="M4 21v-2a8 8 0 0 1 16 0v2M12 11v5m-2.5-2.5h5" /></svg></span>
           <span><strong>Explore our doctors</strong><small>Compare specialties, experience, and fees.</small></span>
           <span className="home-feature-arrow" aria-hidden="true">↗</span>
-        </Link>
-        <Link className="home-feature-card" to="/doctors">
+        </MotionLink>
+        <MotionLink className="home-feature-card" to="/doctors" initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.28, delay: 0.1, ease: [0.16, 1, 0.3, 1] }} whileHover={{ y: -3 }} whileTap={{ scale: 0.99 }}>
           <span className="home-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4m10-4v4M3 10h18m-12 5h3m-3 3h6" /></svg></span>
           <span><strong>Easy appointments</strong><small>Choose an available time and request a visit.</small></span>
           <span className="home-feature-arrow" aria-hidden="true">↗</span>
-        </Link>
+        </MotionLink>
       </section>
 
       <section className="section-block departments-section" id="services">
@@ -103,7 +104,7 @@ export default function Home() {
         </div>
         <div className="department-grid">
           {displayedSpecialities.map((speciality, index) => (
-            <motion.button className="department-card" key={speciality} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.3 }} transition={{ duration: 0.3, delay: index * 0.045 }} onClick={() => navigate(`/doctors/${encodeURIComponent(speciality)}`)}>
+            <motion.button className="department-card" key={speciality} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.28, delay: index * 0.04, ease: [0.16, 1, 0.3, 1] }} whileHover={{ y: -3 }} whileTap={{ scale: 0.985 }} onClick={() => navigate(`/doctors/${encodeURIComponent(speciality)}`)}>
               <span className={`department-icon ${specialtyTints[index]}`}>{specialtyIcons[index]}</span><strong>{speciality}</strong><span className="department-arrow">↗</span>
             </motion.button>
           ))}
@@ -118,8 +119,8 @@ export default function Home() {
         </div>
         {loading ? <DoctorCardSkeleton count={4} /> : doctors.length ? (
           <div className="doctor-grid">
-            {doctors.slice(0, 4).map((doctor) => (
-              <motion.button className="doctor-card" key={doctor._id} onClick={() => navigate(`/appointment/${doctor._id}`)} initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.35 }}>
+            {doctors.slice(0, 4).map((doctor, index) => (
+              <motion.button className="doctor-card" key={doctor._id} onClick={() => navigate(`/appointment/${doctor._id}`)} initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.32, delay: index * 0.045, ease: [0.16, 1, 0.3, 1] }} whileHover={{ y: -4 }} whileTap={{ scale: 0.985 }}>
                 <div className="doctor-photo-wrap"><DoctorImage src={doctor.image} name={doctor.name} alt="" /><span className="availability-tag"><i /> Verified</span></div>
                 <div className="doctor-card-content"><div className="doctor-name-row"><strong>{doctor.name}</strong>{doctor.rating > 0 && <span className="doctor-rating">★ {doctor.rating}</span>}</div><p>{doctor.speciality}</p><div className="doctor-experience"><span>Experience</span><strong>{formatDoctorExperience(doctor.experience)}</strong></div><div className="doctor-card-foot"><span>{doctor.hospital?.name || doctor.hospital?.address?.city || "MediBook clinician"}</span><span className="card-arrow">Book appointment <span aria-hidden="true">→</span></span></div></div>
               </motion.button>
@@ -129,19 +130,19 @@ export default function Home() {
       </section>
 
       <nav className="home-quick-actions" aria-label="Quick care links">
-        <Link to="/emergency"><span className="quick-action-icon emergency-quick-icon" aria-hidden="true">!</span><span><strong>Need urgent help?</strong><small>Find emergency care and directions</small></span><span className="quick-action-arrow" aria-hidden="true">→</span></Link>
-        <Link to="/contact"><span className="quick-action-icon" aria-hidden="true">⌖</span><span><strong>Hospital contacts</strong><small>Call or find a care location</small></span><span className="quick-action-arrow" aria-hidden="true">→</span></Link>
-        <Link to="/faq"><span className="quick-action-icon" aria-hidden="true">?</span><span><strong>Booking help</strong><small>Answers to common questions</small></span><span className="quick-action-arrow" aria-hidden="true">→</span></Link>
+        <MotionLink to="/emergency" initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.26, delay: 0 }} whileHover={{ y: -2 }} whileTap={{ scale: 0.99 }}><span className="quick-action-icon emergency-quick-icon" aria-hidden="true">!</span><span><strong>Need urgent help?</strong><small>Find emergency care and directions</small></span><span className="quick-action-arrow" aria-hidden="true">→</span></MotionLink>
+        <MotionLink to="/contact" initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.26, delay: 0.04 }} whileHover={{ y: -2 }} whileTap={{ scale: 0.99 }}><span className="quick-action-icon" aria-hidden="true">⌖</span><span><strong>Hospital contacts</strong><small>Call or find a care location</small></span><span className="quick-action-arrow" aria-hidden="true">→</span></MotionLink>
+        <MotionLink to="/faq" initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.26, delay: 0.08 }} whileHover={{ y: -2 }} whileTap={{ scale: 0.99 }}><span className="quick-action-icon" aria-hidden="true">?</span><span><strong>Booking help</strong><small>Answers to common questions</small></span><span className="quick-action-arrow" aria-hidden="true">→</span></MotionLink>
       </nav>
 
-      <section className="care-banner">
+      <motion.section className="care-banner" initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}>
         <div><span className="eyebrow">A SIMPLE WAY TO GET STARTED</span><h2>Book your next visit<br />with confidence.</h2><p>Choose a specialist, select an available time, and send your appointment request online.</p><button className="button button-white" onClick={() => navigate("/doctors")}>Book an appointment <span className="button-arrow" aria-hidden="true">→</span></button></div>
         <div className="home-booking-steps" aria-label="How appointment booking works">
-          <div><span>01</span><strong>Choose a specialist</strong></div>
-          <div><span>02</span><strong>Select an available time</strong></div>
-          <div><span>03</span><strong>Wait for confirmation</strong></div>
+          <motion.div initial={{ opacity: 0, x: 12 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.26, delay: 0.04 }}><span>01</span><strong>Choose a specialist</strong></motion.div>
+          <motion.div initial={{ opacity: 0, x: 12 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.26, delay: 0.1 }}><span>02</span><strong>Select an available time</strong></motion.div>
+          <motion.div initial={{ opacity: 0, x: 12 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true, amount: "some" }} transition={{ duration: 0.26, delay: 0.16 }}><span>03</span><strong>Wait for confirmation</strong></motion.div>
         </div>
-      </section>
+      </motion.section>
     </div>
   );
 }

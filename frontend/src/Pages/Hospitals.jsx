@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { m as motion } from "framer-motion";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useApp } from "../contexts/AppContext";
@@ -166,14 +167,21 @@ export default function Hospitals() {
       ) : hospitals.length ? (
         <>
           <div className="patient-hospital-grid">
-            {hospitals.map((hospital) => {
+            {hospitals.map((hospital, index) => {
               const hasCoordinates = Number.isFinite(hospital.location?.latitude) && Number.isFinite(hospital.location?.longitude);
               const departments = hospital.departments || [];
               const availableDoctors = hospital.availableDoctors || [];
               const doctorDirectory = user?.role === "patient" ? "/patient/doctors" : "/doctors";
               const bookingPath = `${doctorDirectory}?hospitalId=${encodeURIComponent(hospital._id)}`;
               return (
-                <article className="patient-hospital-card" key={hospital._id}>
+                <motion.article
+                  className="patient-hospital-card"
+                  key={hospital._id}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.28, delay: Math.min(index * 0.04, 0.24), ease: [0.16, 1, 0.3, 1] }}
+                  whileHover={{ y: -3 }}
+                >
                   <div className="patient-hospital-card-art">
                     {hospital.image
                       ? <img className="patient-hospital-card-image" src={hospital.image} alt={`${hospital.name} hospital`} loading="lazy" />
@@ -207,7 +215,7 @@ export default function Hospitals() {
                       {canEditHospitalContacts && <Link className="button button-outline button-small" to={`/admin?editHospitalContact=${encodeURIComponent(hospital._id)}#admin-settings`}>Edit public contact</Link>}
                     </div>
                   </div>
-                </article>
+                </motion.article>
               );
             })}
           </div>

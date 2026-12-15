@@ -117,6 +117,8 @@ app.use(helmet({
   contentSecurityPolicy: false,
   frameguard: false,
   crossOriginEmbedderPolicy: false,
+  crossOriginOpenerPolicy: false,
+  crossOriginResourcePolicy: false,
 }));
 app.use(cors({
   origin(origin, callback) {

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { AnimatePresence, m } from "framer-motion";
 import { api } from "../api/client";
 
 export default function Chatbot() {
@@ -51,19 +52,50 @@ export default function Chatbot() {
 
   return (
     <div className="assistant-widget">
-      {open && <section className="assistant-panel" aria-label="MediBook AI assistant" aria-busy={busy}>
-        <div className="assistant-header"><span className="assistant-avatar">✦</span><div><strong>MediBook assistant</strong><small><i /> Here to help with booking</small></div><button type="button" onClick={() => setOpen(false)} aria-label="Close assistant">×</button></div>
-        <div className="assistant-messages" aria-live="polite">
-          {messages.map((item, index) => <p key={`${item.role}-${index}`} className={`chat-message ${item.role}`}>{item.text}</p>)}
-          {busy && <p className="chat-message assistant typing" role="status">Finding the right information…</p>}
-          {error && <p className="chat-error" role="alert">{error}</p>}
-          <div ref={endRef} />
-        </div>
-        <div className="assistant-suggestions"><button type="button" disabled={busy} onClick={() => send("Which departments can I book?")}>Explore departments</button><button type="button" disabled={busy} onClick={() => send("How do I book an appointment?")}>How to book</button></div>
-        <form className="assistant-input" onSubmit={(event) => { event.preventDefault(); void send(); }}><input value={message} onChange={(event) => setMessage(event.target.value)} maxLength={1200} disabled={busy} placeholder="Ask about booking…" aria-label="Message the assistant" /><button type="button" className="voice-button" onClick={listen} disabled={busy} aria-label="Use voice input">◖</button><button type="submit" disabled={!message.trim() || busy} aria-label="Send message">↑</button></form>
-        <small className="assistant-disclaimer">For appointment help only — not medical advice.</small>
-      </section>}
-      <button type="button" className={`assistant-launcher${open ? " opened" : ""}`} onClick={() => setOpen(!open)} aria-label={open ? "Close MediBook assistant" : "Open MediBook assistant"} aria-expanded={open}>{open ? "×" : <><span>✦</span><i>Ask Medi</i></>}</button>
+      <AnimatePresence>
+        {open && <m.section
+          className="assistant-panel"
+          aria-label="MediBook AI assistant"
+          aria-busy={busy}
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 12, scale: 0.96 }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div className="assistant-header"><span className="assistant-avatar">✦</span><div><strong>MediBook assistant</strong><small><i /> Here to help with booking</small></div><button type="button" onClick={() => setOpen(false)} aria-label="Close assistant">×</button></div>
+          <div className="assistant-messages" aria-live="polite">
+            {messages.map((item, index) => (
+              <m.p
+                key={`${item.role}-${index}`}
+                className={`chat-message ${item.role}`}
+                initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {item.text}
+              </m.p>
+            ))}
+            {busy && <p className="chat-message assistant typing" role="status">Finding the right information…</p>}
+            {error && <p className="chat-error" role="alert">{error}</p>}
+            <div ref={endRef} />
+          </div>
+          <div className="assistant-suggestions"><button type="button" disabled={busy} onClick={() => send("Which departments can I book?")}>Explore departments</button><button type="button" disabled={busy} onClick={() => send("How do I book an appointment?")}>How to book</button></div>
+          <form className="assistant-input" onSubmit={(event) => { event.preventDefault(); void send(); }}><input value={message} onChange={(event) => setMessage(event.target.value)} maxLength={1200} disabled={busy} placeholder="Ask about booking…" aria-label="Message the assistant" /><button type="button" className="voice-button" onClick={listen} disabled={busy} aria-label="Use voice input">◖</button><button type="submit" disabled={!message.trim() || busy} aria-label="Send message">↑</button></form>
+          <small className="assistant-disclaimer">For appointment help only — not medical advice.</small>
+        </m.section>}
+      </AnimatePresence>
+      <m.button
+        type="button"
+        className={`assistant-launcher${open ? " opened" : ""}`}
+        onClick={() => setOpen(!open)}
+        aria-label={open ? "Close MediBook assistant" : "Open MediBook assistant"}
+        aria-expanded={open}
+        whileHover={{ scale: 1.04 }}
+        whileTap={{ scale: 0.95 }}
+        transition={{ duration: 0.16 }}
+      >
+        {open ? "×" : <><span>✦</span><i>Ask Medi</i></>}
+      </m.button>
     </div>
   );
 }
