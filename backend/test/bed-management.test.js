@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { AuditLog, Bed, Department, Hospital, Room, User } from "../src/models/index.js";
+import { AuditLog, Bed, Department, Hospital, RolePermissionPolicy, Room, User } from "../src/models/index.js";
 import { errorHandler } from "../src/middleware/index.js";
 import bedsRouter from "../src/routes/beds.js";
 
@@ -37,6 +37,7 @@ async function startApi(context, role = "receptionist") {
     isActive: true,
     tokenVersion: 0,
   }));
+  context.mock.method(RolePermissionPolicy, "findOne", () => queryResult(null));
   const app = express();
   app.use(express.json());
   app.use("/api/beds", bedsRouter);
@@ -65,6 +66,7 @@ test("receptionists can only see and operate beds in their assigned hospital", a
     listFilter = filter;
     return queryResult([bed]);
   });
+
   context.mock.method(Bed, "countDocuments", async (filter) => {
     if (!filter.status) return 1;
     return filter.status === "available" ? 1 : 0;
@@ -120,6 +122,48 @@ test("receptionists can only see and operate beds in their assigned hospital", a
       floor: "1",
       bedType: "general",
     }),
+  });
+  assert.equal(createResponse.status, 403);
+});
+
+test("nurses can view and assign beds only at their assigned hospital", async (context) => {
+  let listFilter;
+  let assignmentFilter;
+  const bed = { _id: bedId, hospital: hospitalId, bedNumber: "N-101", status: "available" };
+  context.mock.method(Bed, "find", (filter) => {
+    listFilter = filter;
+    return queryResult([bed]);
+  });
+  context.mock.method(Bed, "countDocuments", async () => 1);
+  context.mock.method(Bed, "findOneAndUpdate", async (filter, update) => {
+    assignmentFilter = filter;
+    return { ...bed, ...update.$set };
+  });
+  context.mock.method(AuditLog, "create", async (entry) => entry);
+
+  const api = await startApi(context, "nurse");
+  const listResponse = await fetch(`${api.url}/api/beds`, {
+    headers: { authorization: api.authorization },
+  });
+  assert.equal(listResponse.status, 200);
+  assert.equal(listFilter.hospital, hospitalId);
+
+  const assignResponse = await fetch(`${api.url}/api/beds/${bedId}/assign`, {
+    method: "POST",
+    headers: { authorization: api.authorization },
+  });
+  assert.equal(assignResponse.status, 200);
+  assert.equal(assignmentFilter.hospital, hospitalId);
+
+  const crossHospitalResponse = await fetch(`${api.url}/api/beds?hospital=${otherHospitalId}`, {
+    headers: { authorization: api.authorization },
+  });
+  assert.equal(crossHospitalResponse.status, 403);
+
+  const createResponse = await fetch(`${api.url}/api/beds`, {
+    method: "POST",
+    headers: { authorization: api.authorization, "content-type": "application/json" },
+    body: JSON.stringify({ hospital: hospitalId, bedNumber: "N-102", ward: "General", floor: "1", bedType: "general" }),
   });
   assert.equal(createResponse.status, 403);
 });

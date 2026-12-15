@@ -93,6 +93,7 @@ export default function StaffDashboard() {
   const location = useLocation();
   const navigate = useNavigate();
   const isAdmin = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
+  const canUnlockAccounts = ["staff_admin", "admin", "super_admin"].includes(user?.role);
   const canCreateHospitalAdmin = ["staff_admin", "admin", "super_admin"].includes(user?.role);
   const canManageMedicalRecords = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
   const canManageRefunds = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
@@ -140,6 +141,7 @@ export default function StaffDashboard() {
   const [creatingHospitalAdmin, setCreatingHospitalAdmin] = useState(false);
   const [receptionistHospitalSelection, setReceptionistHospitalSelection] = useState({});
   const [savingReceptionistId, setSavingReceptionistId] = useState("");
+  const [unlockingUserId, setUnlockingUserId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
@@ -261,6 +263,20 @@ export default function StaffDashboard() {
       setNotice(`${item.name}'s account is now ${item.isActive ? "deactivated" : "active"}.`);
       await refresh();
     } catch (requestError) { setError(requestError.message); }
+  };
+
+  const unlockAccount = async (item) => {
+    setError("");
+    setUnlockingUserId(item._id);
+    try {
+      await api(`/admin/users/${item._id}/unlock`, { method: "PATCH" });
+      setNotice(`${item.name}'s login lock has been cleared.`);
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setUnlockingUserId("");
+    }
   };
 
   const createReceptionist = async (event) => {
@@ -1260,6 +1276,12 @@ export default function StaffDashboard() {
               <span><strong>{item.name}</strong><small>{item.email}</small></span>
               <span className="status-pill">{item.role}</span>
               <span className={`status-pill ${item.isActive ? "status-confirmed" : "status-rejected"}`}>{item.isActive ? "active" : "inactive"}</span>
+              {canUnlockAccounts && item.lockedUntil && new Date(item.lockedUntil).getTime() > Date.now() && <>
+                <span className="status-pill status-rejected">Login locked</span>
+                <button type="button" className="subtle-button" disabled={unlockingUserId === item._id} onClick={() => unlockAccount(item)}>
+                  {unlockingUserId === item._id ? "Unlocking…" : "Unlock account"}
+                </button>
+              </>}
               {item.role === "receptionist" ? <div className="receptionist-assignment-control">
                 <select aria-label={`Hospital assignment for ${item.name}`} value={receptionistHospitalSelection[item._id] || ""} onChange={(event) => setReceptionistHospitalSelection((current) => ({ ...current, [item._id]: event.target.value }))}>
                   <option value="">Unassigned</option>

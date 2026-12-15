@@ -8,7 +8,7 @@ const pageCopy = {
   overview: "A clear overview of your hospital’s care teams and daily activity.",
   appointments: "Appointments and status updates for your assigned hospital only.",
   patients: "Patient profiles linked to appointments at your assigned hospital.",
-  staff: "Receptionist accounts assigned to your hospital.",
+  staff: "Nurse and receptionist accounts assigned to your hospital.",
   schedules: "Configured doctor availability at your hospital.",
   queue: "Live waiting-room activity for your hospital.",
   payments: "Payment records connected to your hospital’s appointments.",
@@ -51,13 +51,14 @@ function SummaryCard({ label, value, detail, icon }) {
   );
 }
 
-export default function HospitalAdminDashboard({ mode = "overview" }) {
+export default function HospitalAdminDashboard({ mode = "overview", readOnly = false }) {
   const [data, setData] = useState({});
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [activeSearch, setActiveSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [newStaffRole, setNewStaffRole] = useState("receptionist");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -129,7 +130,7 @@ export default function HospitalAdminDashboard({ mode = "overview" }) {
     }
   };
 
-  const updateReceptionistStatus = async (user) => {
+  const updateStaffStatus = async (user) => {
     setSaving(true);
     setError("");
     setNotice("");
@@ -147,7 +148,7 @@ export default function HospitalAdminDashboard({ mode = "overview" }) {
     }
   };
 
-  const createReceptionist = async (event) => {
+  const createStaffMember = async (event) => {
     event.preventDefault();
     if (!data.hospital?._id) {
       setError("Your account is not assigned to an active hospital.");
@@ -159,7 +160,7 @@ export default function HospitalAdminDashboard({ mode = "overview" }) {
     setError("");
     setNotice("");
     try {
-      await api("/admin/receptionists", {
+      await api(`/admin/${newStaffRole === "nurse" ? "nurses" : "receptionists"}`, {
         method: "POST",
         body: JSON.stringify({
           name: formData.get("name"),
@@ -170,7 +171,7 @@ export default function HospitalAdminDashboard({ mode = "overview" }) {
         }),
       });
       formElement.reset();
-      setNotice("Receptionist account created and assigned to your hospital.");
+      setNotice(`${newStaffRole === "nurse" ? "Nurse" : "Receptionist"} account created and assigned to your hospital.`);
       await refresh();
     } catch (requestError) {
       setError(requestError.message);
@@ -257,15 +258,15 @@ export default function HospitalAdminDashboard({ mode = "overview" }) {
         <section className="admin-overview-card">
           <div className="admin-overview-card-heading"><div><h2>Hospital appointments</h2><p>{data.total || 0} matching records</p></div></div>
           {data.appointments?.length ? <div className="hospital-admin-table-wrap"><table className="hospital-admin-table">
-            <thead><tr><th>Patient</th><th>Doctor</th><th>Date</th><th>Status</th><th>Action</th></tr></thead>
+            <thead><tr><th>Patient</th><th>Doctor</th><th>Date</th><th>Status</th>{!readOnly && <th>Action</th>}</tr></thead>
             <tbody>{data.appointments.map((appointment) => <tr key={appointment._id}>
               <td>{patientName(appointment.patient)}</td><td>{doctorName(appointment.doctor)}</td>
               <td>{displayDate(appointment.date)} · {appointment.slot}</td>
               <td><span className={`status-pill status-${appointment.status}`}>{appointment.status}</span></td>
-              <td>{appointment.status === "pending" ? <span className="hospital-admin-row-actions">
+              {!readOnly && <td>{appointment.status === "pending" ? <span className="hospital-admin-row-actions">
                 <button className="subtle-button" type="button" disabled={saving} onClick={() => updateAppointment(appointment._id, "confirmed")}>Confirm</button>
                 <button className="subtle-button department-delete-button" type="button" disabled={saving} onClick={() => updateAppointment(appointment._id, "rejected")}>Decline</button>
-              </span> : "—"}</td>
+              </span> : "—"}</td>}
             </tr>)}</tbody>
           </table></div> : <p className="muted-copy">No appointments match this search.</p>}
           {pagination(data.totalPages)}
@@ -290,25 +291,26 @@ export default function HospitalAdminDashboard({ mode = "overview" }) {
 
       {mode === "staff" && <>
         <section className="admin-overview-card">
-          <div className="admin-overview-card-heading"><div><h2>Add a receptionist</h2><p>The account will be assigned to {data.hospital?.name || "your hospital"}.</p></div></div>
-          {!data.hospital ? <p className="inline-error" role="alert">Your account is not assigned to an active hospital.</p> : <form className="manage-form hospital-admin-receptionist-form" onSubmit={createReceptionist}>
+          <div className="admin-overview-card-heading"><div><h2>Add hospital staff</h2><p>The account will be assigned to {data.hospital?.name || "your hospital"}.</p></div></div>
+          {!data.hospital ? <p className="inline-error" role="alert">Your account is not assigned to an active hospital.</p> : <form className="manage-form hospital-admin-receptionist-form" onSubmit={createStaffMember}>
+            <label>Role<select value={newStaffRole} onChange={(event) => setNewStaffRole(event.target.value)}><option value="receptionist">Receptionist</option><option value="nurse">Nurse</option></select></label>
             <label>Full name<input name="name" minLength="2" maxLength="80" required /></label>
             <label>Email address<input name="email" type="email" required /></label>
             <label>Phone<input name="phone" minLength="7" maxLength="30" required /></label>
             <label>Temporary password<input name="password" type="password" minLength="12" maxLength="128" autoComplete="new-password" required /></label>
-            <button className="button button-primary button-small" disabled={saving}>{saving ? "Creating…" : "Create receptionist"}</button>
+            <button className="button button-primary button-small" disabled={saving}>{saving ? "Creating…" : `Create ${newStaffRole === "nurse" ? "nurse" : "receptionist"}`}</button>
           </form>}
         </section>
         <section className="admin-overview-card">
-          <div className="admin-overview-card-heading"><div><h2>Reception team</h2><p>Accounts assigned to your hospital.</p></div></div>
+          <div className="admin-overview-card-heading"><div><h2>Hospital staff</h2><p>Nurses and receptionists assigned to your hospital.</p></div></div>
           {data.users?.length ? <div className="hospital-admin-table-wrap"><table className="hospital-admin-table">
-            <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Action</th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>{data.users.map((member) => <tr key={member._id}>
-              <td>{member.name}</td><td>{member.email}</td>
+              <td>{member.name}</td><td>{member.email}</td><td>{member.role === "nurse" ? "Nurse" : "Receptionist"}</td>
               <td><span className={`status-pill ${member.isActive ? "status-confirmed" : "status-cancelled"}`}>{member.isActive ? "Active" : "Inactive"}</span></td>
-              <td><button className="subtle-button" type="button" disabled={saving} onClick={() => updateReceptionistStatus(member)}>{member.isActive ? "Deactivate" : "Reactivate"}</button></td>
+              <td><Link className="subtle-button" to={`/admin/roles?user=${member._id}`}>Permissions</Link> <button className="subtle-button" type="button" disabled={saving} onClick={() => updateStaffStatus(member)}>{member.isActive ? "Deactivate" : "Reactivate"}</button></td>
             </tr>)}</tbody>
-          </table></div> : <p className="muted-copy">No receptionist accounts are assigned to your hospital yet.</p>}
+          </table></div> : <p className="muted-copy">No hospital staff accounts are assigned to your hospital yet.</p>}
         </section>
       </>}
 

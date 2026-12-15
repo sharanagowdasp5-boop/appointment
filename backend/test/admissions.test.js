@@ -11,6 +11,7 @@ import {
   Doctor,
   Hospital,
   Patient,
+  RolePermissionPolicy,
   Room,
   User,
 } from "../src/models/index.js";
@@ -35,7 +36,7 @@ function queryResult(value) {
   };
 }
 
-async function startApi(context, role = "patient") {
+async function startApi(context, role = "patient", policyPermissions = null) {
   const previousSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = "admissions-test-secret";
   context.after(() => {
@@ -47,10 +48,13 @@ async function startApi(context, role = "patient") {
     name: "Test Patient",
     phone: "5551234567",
     role,
-    hospital: role === "receptionist" ? hospitalId : null,
+    hospital: ["receptionist", "nurse", "hospital_admin"].includes(role) ? hospitalId : null,
     isActive: true,
     tokenVersion: 0,
   }));
+  context.mock.method(RolePermissionPolicy, "findOne", () => queryResult(
+    policyPermissions ? { permissions: policyPermissions } : null,
+  ));
   if (role === "patient") {
     context.mock.method(Patient, "findOne", () => queryResult({
       _id: patientId,
@@ -58,6 +62,7 @@ async function startApi(context, role = "patient") {
       phone: "5551234567",
     }));
   }
+
   const app = express();
   app.use(express.json());
   app.use("/api/admissions", admissionsRouter);
@@ -71,6 +76,39 @@ async function startApi(context, role = "patient") {
     authorization: `Bearer ${jwt.sign({ sub: userId }, process.env.JWT_SECRET)}`,
   };
 }
+
+test("nurse admission access is limited to the assigned hospital and excludes room administration", async (context) => {
+  let bookingFilter;
+  context.mock.method(AdmissionBooking, "find", (filter) => {
+    bookingFilter = filter;
+    return queryResult([]);
+  });
+  context.mock.method(Bed, "aggregate", async () => []);
+  const api = await startApi(context, "nurse");
+  const response = await fetch(`${api.url}/api/admissions/bookings`, {
+    headers: { authorization: api.authorization },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(bookingFilter.hospital, hospitalId);
+
+  const crossHospitalResponse = await fetch(`${api.url}/api/admissions/bookings?hospital=507f1f77bcf86cd799439099`, {
+    headers: { authorization: api.authorization },
+  });
+  assert.equal(crossHospitalResponse.status, 403);
+
+  const roomsResponse = await fetch(`${api.url}/api/admissions/rooms`, {
+    headers: { authorization: api.authorization },
+  });
+  assert.equal(roomsResponse.status, 403);
+});
+
+test("hospital administrator role policy can disable admission access", async (context) => {
+  const api = await startApi(context, "hospital_admin", []);
+  const response = await fetch(`${api.url}/api/admissions/bookings`, {
+    headers: { authorization: api.authorization },
+  });
+  assert.equal(response.status, 403);
+});
 
 test("admission requests require a room category and matching bed category", () => {
   const valid = {

@@ -64,12 +64,13 @@ async function login(url, email, portalRole) {
   });
 }
 
-test("the backend authenticates and returns the assigned role for all five portals", async (context) => {
+test("the backend authenticates and returns the assigned role for all six staff and patient portals", async (context) => {
   const passwordHash = await bcrypt.hash(password, 4);
   const fixtures = new Map();
   const portalRoles = [
     ["patient", "patient", null],
     ["doctor", "doctor", null],
+    ["nurse", "nurse", hospitalId],
     ["receptionist", "receptionist", hospitalId],
     ["hospital_admin", "hospital_admin", hospitalId],
     ["super_admin", "super_admin", null],
@@ -85,8 +86,11 @@ test("the backend authenticates and returns the assigned role for all five porta
     const response = await login(url, `${email}@example.com`, email);
     assert.equal(response.status, 200, `${email} portal should authenticate`);
     const result = await response.json();
+    assert.equal(result.success, true);
+    assert.equal(result.message, "Login successful");
     assert.equal(result.user.role, expectedRole);
     assert.equal(result.user.hospitalId, expectedHospitalId);
+    assert.equal("passwordHash" in result.user, false);
     assert.ok(result.token);
   }
 });

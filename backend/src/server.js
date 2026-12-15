@@ -31,7 +31,17 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
 }
 
 const app = express();
-const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173").split(",").map((origin) => origin.trim());
+const defaultClientOrigin = process.env.NODE_ENV === "production"
+  ? "https://medibook-frontend.onrender.com"
+  : "http://localhost:5173";
+const allowedOrigins = [
+  ...new Set(
+    (process.env.CLIENT_ORIGIN || defaultClientOrigin).split(",").map((origin) => origin.trim()),
+  ),
+];
+if (process.env.NODE_ENV === "production" && !allowedOrigins.includes(defaultClientOrigin)) {
+  allowedOrigins.push(defaultClientOrigin);
+}
 if (process.env.NODE_ENV !== "production") {
   allowedOrigins.push("http://127.0.0.1:5173");
   for (const addresses of Object.values(os.networkInterfaces())) {
@@ -80,7 +90,7 @@ io.on("connection", (socket) => {
   socket.join(socket.user.sub);
   socket.join("availability");
   if (["staff_admin", "admin", "super_admin"].includes(socket.user.role)) socket.join("staff");
-  if (["receptionist", "hospital_admin"].includes(socket.user.role) && socket.user.hospital) {
+  if (["receptionist", "hospital_admin", "nurse"].includes(socket.user.role) && socket.user.hospital) {
     socket.join(`hospital:${socket.user.hospital}`);
   }
 });
@@ -108,6 +118,8 @@ app.get("/", (_request, response) => response.send("Hospital Appointment Backend
 app.get("/api/health", (_request, response) => {
   const connected = mongoose.connection.readyState === 1;
   return response.status(connected ? 200 : 503).json({
+    success: connected,
+    message: connected ? "Backend is running" : "Database is unavailable",
     status: connected ? "ok" : "unavailable",
     database: connected ? "connected" : "disconnected",
   });

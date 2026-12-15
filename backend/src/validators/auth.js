@@ -7,7 +7,7 @@ const credentials = z.object({
 export const loginSchema = z.object({
   email: credentials.shape.email,
   password: credentials.shape.password,
-  portalRole: z.enum(["patient", "doctor", "receptionist", "hospital_admin", "super_admin"]).optional(),
+  portalRole: z.enum(["patient", "doctor", "nurse", "receptionist", "hospital_admin", "super_admin"]).optional(),
   shiftStartTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Enter a valid shift start time.").optional(),
 }).strict().superRefine((value, context) => {
   if (value.portalRole === "receptionist" && !value.shiftStartTime) {
@@ -17,7 +17,15 @@ export const loginSchema = z.object({
     context.addIssue({ code: "custom", path: ["shiftStartTime"], message: "Shift start time is only used for receptionist sign-in." });
   }
 });
-const phone = z.string().trim().min(7).max(30);
+const phone = z.string()
+  .trim()
+  .min(7)
+  .max(30)
+  .regex(/^[+]?[\d\s().-]+$/, "Enter a valid phone number.")
+  .refine((value) => {
+    const digits = value.replace(/\D/g, "").length;
+    return digits >= 7 && digits <= 15;
+  }, "Phone numbers must contain 7 to 15 digits.");
 export const patientRegistrationSchema = credentials.extend({
   role: z.literal("patient"),
   name: z.string().trim().min(2).max(80),

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { Appointment, AuditLog, Bed, Department, Doctor, Hospital, User } from "../src/models/index.js";
+import { Appointment, AuditLog, Bed, Department, Doctor, Hospital, RolePermissionPolicy, User } from "../src/models/index.js";
 import { errorHandler } from "../src/middleware/index.js";
 import { adminRouter } from "../src/routes/management.js";
 import { managementRequestSchema5, managementRequestSchema6 } from "../src/validators/management.js";
@@ -37,6 +37,7 @@ async function startApi(context, role = "admin") {
     isActive: true,
     tokenVersion: 0,
   }));
+  context.mock.method(RolePermissionPolicy, "findOne", () => queryResult(null));
   const app = express();
   app.use(express.json());
   app.use("/api/admin", adminRouter);

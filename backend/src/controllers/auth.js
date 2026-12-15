@@ -1,12 +1,13 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { Doctor, Patient, ReceptionistAttendance, User } from "../models/index.js";
+import { AuditLog, Doctor, Patient, ReceptionistAttendance, User } from "../models/index.js";
 import { AppError, asyncHandler, requireAuth, validate } from "../middleware/index.js";
 import { receiveDoctorImage, uploadDoctorImage } from "../services/doctor-images.js";
 
 const canonicalRoles = Object.freeze({
   patient: "patient",
   doctor: "doctor",
+  nurse: "nurse",
   receptionist: "receptionist",
   hospital_admin: "hospital_admin",
   hospitaladmin: "hospital_admin",
@@ -19,6 +20,7 @@ const canonicalRoles = Object.freeze({
 const PORTAL_ACCOUNT_ROLES = Object.freeze({
   patient: ["patient"],
   doctor: ["doctor"],
+  nurse: ["nurse"],
   receptionist: ["receptionist"],
   hospital_admin: ["hospital_admin"],
   super_admin: ["super_admin"],
@@ -26,13 +28,59 @@ const PORTAL_ACCOUNT_ROLES = Object.freeze({
 const ROLE_LABELS = Object.freeze({
   patient: "Patient",
   doctor: "Doctor",
+  nurse: "Nurse",
   receptionist: "Receptionist",
   hospital_admin: "Hospital Admin",
   super_admin: "Super Admin",
 });
-const ADMIN_ROLES = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"];
-const MAX_LOGIN_ATTEMPTS = 5;
-const LOGIN_LOCK_MS = 15 * 60 * 1000;
+const ADMIN_ROLES = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist", "nurse"];
+const DEFAULT_LOGIN_MAX_FAILED_ATTEMPTS = 5;
+const DEFAULT_LOGIN_LOCK_DURATION_MINUTES = 15;
+const MAX_LOGIN_LOCK_DURATION_MINUTES = Math.floor(Number.MAX_SAFE_INTEGER / 60_000);
+
+export function readPositiveIntegerSetting(name, fallback, max = Number.MAX_SAFE_INTEGER) {
+  const rawValue = process.env[name];
+  if (rawValue === undefined || rawValue.trim() === "") return fallback;
+  const value = Number(rawValue);
+  if (!Number.isSafeInteger(value) || value < 1 || value > max) {
+    throw new Error(`${name} must be a positive integer no greater than ${max}.`);
+  }
+  return value;
+}
+
+const MAX_LOGIN_ATTEMPTS = readPositiveIntegerSetting("LOGIN_MAX_FAILED_ATTEMPTS", DEFAULT_LOGIN_MAX_FAILED_ATTEMPTS, 1000);
+const LOGIN_LOCK_MS = readPositiveIntegerSetting(
+  "LOGIN_LOCK_DURATION_MINUTES",
+  DEFAULT_LOGIN_LOCK_DURATION_MINUTES,
+  MAX_LOGIN_LOCK_DURATION_MINUTES,
+) * 60_000;
+export const LOGIN_SECURITY = Object.freeze({
+  maxFailedAttempts: MAX_LOGIN_ATTEMPTS,
+  lockDurationMs: LOGIN_LOCK_MS,
+});
+
+const normalizePhoneIdentity = (phone) => phone.replace(/\D/g, "");
+const phoneFormatPattern = (phoneIdentity) => new RegExp(`^[+\\s().-]*${phoneIdentity.split("").join("[\\s().-]*")}[+\\s().-]*$`);
+
+async function writeFailedLoginAudit(user, reason, failedLoginAttempts = 0) {
+  await AuditLog.create({
+    ...(user?._id ? { actor: user._id, resourceId: user._id } : {}),
+    action: "auth.login_failed",
+    resourceType: user ? "User" : "Authentication",
+    metadata: { reason, failedLoginAttempts },
+  });
+}
+
+function throwAccountLocked(response, lockedUntil) {
+  const retryAfterSeconds = Math.max(1, Math.ceil((lockedUntil.getTime() - Date.now()) / 1000));
+  response.set("Retry-After", String(retryAfterSeconds));
+  throw new AppError(
+    423,
+    "This account is temporarily locked after repeated failed login attempts.",
+    { lockedUntil: lockedUntil.toISOString(), retryAfterSeconds },
+  );
+}
+
 export function normalizeUserRole(role) {
   const key = String(role || "").normalize("NFKC").trim().toLowerCase().replace(/[\s-]+/g, "_");
   return canonicalRoles[key] || null;
@@ -63,8 +111,18 @@ export async function authCurrentUser(request, response) {
 export async function authHandler1(request, response) {
   const { name, email, password, role } = request.body;
   if (await User.exists({ email })) throw new AppError(409, "An account with this email already exists.");
+  const phone = request.body.phone.trim();
+  const phoneIdentity = normalizePhoneIdentity(phone);
+  if (await User.exists({
+    $or: [
+      { phoneIdentity },
+      { phone: { $regex: phoneFormatPattern(phoneIdentity) } },
+    ],
+  })) {
+    throw new AppError(409, "An account with this mobile number already exists.");
+  }
   const passwordHash = await bcrypt.hash(password, 12);
-  const user = await User.create({ name, email, phone: request.body.phone, passwordHash, role });
+  const user = await User.create({ name, email, phone, phoneIdentity, passwordHash, role });
   try {
     if (role === "patient") {
       await Patient.create({
@@ -101,23 +159,78 @@ export async function authHandler1(request, response) {
 
 export async function authHandler2(request, response) {
   const user = await User.findOne({ email: request.body.email }).select("+passwordHash +failedLoginAttempts +lockedUntil +tokenVersion");
-  if (!user || !user.isActive) {
+  if (!user) {
+    await writeFailedLoginAudit(null, "unknown_account");
     throw new AppError(401, "Email or password is incorrect.");
   }
-  if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
-    throw new AppError(423, "This account is temporarily locked after repeated failed login attempts.");
+  if (!user.isActive) {
+    await writeFailedLoginAudit(user, "inactive_account", user.failedLoginAttempts || 0);
+    throw new AppError(401, "Email or password is incorrect.");
+  }
+  const now = new Date();
+  if (user.lockedUntil && user.lockedUntil.getTime() > now.getTime()) {
+    await writeFailedLoginAudit(user, "account_locked", user.failedLoginAttempts || 0);
+    return throwAccountLocked(response, user.lockedUntil);
+  }
+  if (user.lockedUntil) {
+    await User.updateOne(
+      { _id: user._id, lockedUntil: { $lte: now } },
+      { $set: { failedLoginAttempts: 0, lockedUntil: null } },
+    );
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
   }
   if (!(await bcrypt.compare(request.body.password, user.passwordHash))) {
-    user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
-    if (user.failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
-      user.lockedUntil = new Date(Date.now() + LOGIN_LOCK_MS);
+    const failedAt = new Date();
+    const incrementedUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        $or: [
+          { lockedUntil: null },
+          { lockedUntil: { $lte: failedAt } },
+        ],
+      },
+      { $inc: { failedLoginAttempts: 1 } },
+      { new: true },
+    ).select("+failedLoginAttempts +lockedUntil");
+    if (!incrementedUser) {
+      const currentUser = await User.findById(user._id).select("+lockedUntil +failedLoginAttempts");
+      if (currentUser?.lockedUntil && currentUser.lockedUntil.getTime() > Date.now()) {
+        await writeFailedLoginAudit(currentUser, "account_locked", currentUser.failedLoginAttempts || 0);
+        return throwAccountLocked(response, currentUser.lockedUntil);
+      }
+      await writeFailedLoginAudit(user, "invalid_credentials", user.failedLoginAttempts || 0);
+      throw new AppError(401, "Email or password is incorrect.");
     }
-    await user.save();
+    let accountState = incrementedUser;
+    if ((incrementedUser.failedLoginAttempts || 0) >= MAX_LOGIN_ATTEMPTS) {
+      const lockedUntil = new Date(Date.now() + LOGIN_LOCK_MS);
+      accountState = await User.findOneAndUpdate(
+        {
+          _id: user._id,
+          failedLoginAttempts: { $gte: MAX_LOGIN_ATTEMPTS },
+          $or: [
+            { lockedUntil: null },
+            { lockedUntil: { $lte: failedAt } },
+          ],
+        },
+        { $set: { lockedUntil } },
+        { new: true },
+      ).select("+failedLoginAttempts +lockedUntil");
+      if (!accountState) {
+        accountState = await User.findById(user._id).select("+failedLoginAttempts +lockedUntil");
+      }
+    }
+    const failedLoginAttempts = accountState?.failedLoginAttempts || incrementedUser.failedLoginAttempts || 0;
+    await writeFailedLoginAudit(user, "invalid_credentials", failedLoginAttempts);
+    if (accountState?.lockedUntil && accountState.lockedUntil.getTime() > Date.now()) {
+      return throwAccountLocked(response, accountState.lockedUntil);
+    }
     throw new AppError(401, "Email or password is incorrect.");
   }
   const role = normalizeUserRole(user.role);
   if (!role) throw new AppError(403, "This account has no recognized role. Contact an administrator.");
-  if (["hospital_admin", "receptionist"].includes(role) && !user.hospital) {
+  if (["hospital_admin", "receptionist", "nurse"].includes(role) && !user.hospital) {
     throw new AppError(403, `Your ${ROLE_LABELS[role]} account is not assigned to a hospital. Contact a system administrator.`);
   }
   if (request.body.portalRole && !isAccountAllowedForPortal(role, request.body.portalRole)) {
@@ -137,7 +250,12 @@ export async function authHandler2(request, response) {
       signedInAt,
     });
   }
-  return response.json({ token: issueToken(user), user: publicUser(user) });
+  return response.json({
+    success: true,
+    message: "Login successful",
+    token: issueToken(user),
+    user: publicUser(user),
+  });
 }
 
 export async function authHandler3(request, response) {

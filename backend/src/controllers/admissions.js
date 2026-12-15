@@ -31,7 +31,7 @@ function parseId(value) {
 }
 
 function hospitalScope(user, requestedHospital) {
-  if (user.role === "hospital_admin" || user.role === "receptionist") {
+  if (user.role === "hospital_admin" || user.role === "receptionist" || user.role === "nurse") {
     const assigned = user.hospital?.toString();
     if (!assigned) throw new AppError(403, "Your account is not assigned to a hospital.");
     if (requestedHospital && requestedHospital !== assigned) {

@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { randomBytes } from "node:crypto";
 import { BED_STATUSES, BED_TYPES } from "../constants/bed-management.js";
 import { ADMISSION_BED_TYPES, ADMISSION_STATUSES, ROOM_TYPES } from "../constants/admissions.js";
+import { PERMISSION_KEYS } from "../constants/permissions.js";
 
 const { Schema, model } = mongoose;
 const options = { timestamps: true, versionKey: false };
@@ -10,14 +11,33 @@ const userSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 80 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
   phone: { type: String, trim: true, maxlength: 30 },
+  phoneIdentity: { type: String, trim: true, select: false },
   passwordHash: { type: String, required: true, select: false },
-  role: { type: String, enum: ["patient", "doctor", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"], default: "patient", required: true },
+  role: { type: String, enum: ["patient", "doctor", "nurse", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"], default: "patient", required: true },
   hospital: { type: Schema.Types.ObjectId, ref: "Hospital", default: null },
+  permissionOverrides: { type: [{ type: String, enum: PERMISSION_KEYS }], default: undefined, select: false },
   isActive: { type: Boolean, default: true },
   failedLoginAttempts: { type: Number, default: 0, select: false },
   lockedUntil: { type: Date, default: null, select: false },
   lastLoginAt: { type: Date, default: null, select: false },
   tokenVersion: { type: Number, default: 0, select: false },
+}, options);
+userSchema.index({ phoneIdentity: 1 }, { unique: true, sparse: true });
+userSchema.pre("validate", function updatePhoneIdentity() {
+  if (!this.isModified("phone")) return;
+  const phoneIdentity = String(this.phone || "").replace(/\D/g, "");
+  this.phoneIdentity = phoneIdentity || undefined;
+});
+
+const rolePermissionPolicySchema = new Schema({
+  role: {
+    type: String,
+    enum: ["hospital_admin", "receptionist", "doctor", "nurse", "patient"],
+    required: true,
+    unique: true,
+  },
+  permissions: { type: [{ type: String, enum: PERMISSION_KEYS }], required: true, default: [] },
+  updatedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
 }, options);
 
 const patientAddressSchema = new Schema({
@@ -350,7 +370,7 @@ medicalRecordSchema.index({ patient: 1, recordDate: -1 });
 
 const medicalAccessLogSchema = new Schema({
   actor: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
-  actorRole: { type: String, enum: ["patient", "doctor", "staff_admin", "admin", "super_admin", "hospital_admin"], required: true },
+  actorRole: { type: String, enum: ["patient", "doctor", "nurse", "staff_admin", "admin", "super_admin", "hospital_admin", "receptionist"], required: true },
   patient: { type: Schema.Types.ObjectId, ref: "Patient", index: true },
   record: { type: Schema.Types.ObjectId },
   action: { type: String, enum: ["listed", "viewed", "downloaded", "previewed", "uploaded", "upload-failed", "deleted", "shared", "share-revoked"], required: true, index: true },
@@ -425,7 +445,7 @@ const ambulanceSchema = new Schema({
 }, options);
 
 const auditLogSchema = new Schema({
-  actor: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  actor: { type: Schema.Types.ObjectId, ref: "User", index: true },
   action: { type: String, required: true, trim: true, maxlength: 100 },
   resourceType: { type: String, required: true, trim: true, maxlength: 80 },
   resourceId: { type: Schema.Types.ObjectId },
@@ -441,6 +461,7 @@ const receptionistAttendanceSchema = new Schema({
 receptionistAttendanceSchema.index({ receptionist: 1, createdAt: -1 });
 
 export const User = mongoose.models.User || model("User", userSchema);
+export const RolePermissionPolicy = mongoose.models.RolePermissionPolicy || model("RolePermissionPolicy", rolePermissionPolicySchema);
 export const Patient = mongoose.models.Patient || model("Patient", patientSchema);
 export const Doctor = mongoose.models.Doctor || model("Doctor", doctorSchema);
 export const Hospital = mongoose.models.Hospital || model("Hospital", hospitalSchema);

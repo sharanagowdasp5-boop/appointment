@@ -2495,3 +2495,257 @@ html:has(.admin-top-navbar)::-webkit-scrollbar-thumb {
     flex-wrap: wrap;
   }
 }
+
+.profile-page {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.profile-overview-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  margin: 0 0 16px;
+  padding: 22px 24px;
+  border: 1px solid #dce7f5;
+  border-radius: 20px;
+  background: linear-gradient(115deg, #f8fbff 0%, #eff6ff 58%, #edf8f7 100%);
+  box-shadow: 0 12px 30px rgb(34 65 113 / 6%);
+}
+
+.profile-overview-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  overflow: hidden;
+  border: 3px solid #fff;
+  border-radius: 22px;
+  color: #fff;
+  background: linear-gradient(145deg, #4388f2, #245fc3);
+  box-shadow: 0 8px 18px rgb(37 99 235 / 18%);
+  font-size: 30px;
+  font-weight: 750;
+}
+
+.profile-overview-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-overview-copy {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.profile-overview-label {
+  color: #5276a5;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 1.1px;
+}
+
+.profile-overview-copy h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #203b61;
+  font-family: Manrope, Inter, sans-serif;
+  font-size: clamp(20px, 2.4vw, 26px);
+  font-weight: 750;
+  letter-spacing: -.5px;
+}
+
+.profile-overview-copy p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #6e819b;
+  font-size: 13px;
+}
+
+.profile-overview-actions {
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+}
+
+.profile-role-chip {
+  padding: 6px 10px;
+  border: 1px solid #d6e4f7;
+  border-radius: 999px;
+  color: #315d9d;
+  background: rgb(255 255 255 / 75%);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.profile-edit-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #245fc3;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.profile-edit-link:hover {
+  color: #164a9f;
+  text-decoration: underline;
+}
+
+.profile-form {
+  gap: 19px;
+}
+
+.profile-form > .staff-section-heading {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #edf1f6;
+}
+
+.profile-fields-grid {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+  width: 100%;
+}
+
+.profile-fields-grid > label {
+  max-width: none;
+  gap: 7px;
+  color: #50637d;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.profile-fields-grid input,
+.profile-fields-grid select,
+.profile-fields-grid textarea {
+  min-height: 46px;
+  border-color: #dce5f1;
+  border-radius: 11px;
+  color: #2f4665;
+  background: #fbfdff;
+}
+
+.profile-fields-grid textarea {
+  min-height: 110px;
+  padding: 12px 14px;
+  resize: vertical;
+}
+
+.profile-fields-grid input[readonly] {
+  color: #72839a;
+  background: #f3f6fa;
+  cursor: not-allowed;
+}
+
+.profile-fields-grid .profile-review-note,
+.profile-fields-grid .doctor-profile-image-setting,
+.profile-fields-grid .profile-field-wide {
+  grid-column: 1 / -1;
+  max-width: none;
+}
+
+.profile-fields-grid .doctor-profile-image-setting {
+  width: 100%;
+  background: #f8fbff;
+}
+
+.profile-save-button {
+  justify-self: end;
+  min-width: 170px;
+  min-height: 46px;
+  border-radius: 11px;
+}
+
+.profile-security-card {
+  border-color: #e0e8f4;
+  border-radius: 16px;
+  box-shadow: 0 8px 22px rgb(26 63 119 / 4%);
+}
+
+.profile-logout-button {
+  min-height: 42px;
+  border-radius: 10px;
+}
+
+.profile-resources-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.profile-resources-grid > .staff-card {
+  min-width: 0;
+  margin-bottom: 16px;
+  border-color: #e1eaf5;
+  border-radius: 17px;
+  box-shadow: 0 8px 24px rgb(26 63 119 / 5%);
+}
+
+@media (max-width: 760px) {
+  .profile-overview-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 14px;
+    padding: 18px;
+  }
+
+  .profile-overview-avatar {
+    width: 64px;
+    height: 64px;
+    border-radius: 19px;
+  }
+
+  .profile-overview-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    justify-items: initial;
+  }
+
+  .profile-fields-grid,
+  .profile-resources-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .profile-fields-grid .profile-review-note,
+  .profile-fields-grid .doctor-profile-image-setting,
+  .profile-fields-grid .profile-field-wide {
+    grid-column: auto;
+  }
+
+  .profile-save-button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .profile-overview-card {
+    gap: 12px;
+    padding: 15px;
+    border-radius: 16px;
+  }
+
+  .profile-overview-avatar {
+    width: 54px;
+    height: 54px;
+    border-radius: 16px;
+    font-size: 24px;
+  }
+
+  .profile-overview-copy p {
+    font-size: 12px;
+  }
+}

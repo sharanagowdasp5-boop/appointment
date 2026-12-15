@@ -2,7 +2,7 @@ import { AuditLog, Bed, Department, Hospital, Room } from "../models/index.js";
 import { AppError, objectId } from "../middleware/index.js";
 import { BED_STATUSES, BED_TYPES } from "../constants/bed-management.js";
 
-const scopedRoles = ["receptionist", "hospital_admin"];
+const scopedRoles = ["receptionist", "hospital_admin", "nurse"];
 
 function parseId(value) {
   const parsed = objectId.safeParse(value);

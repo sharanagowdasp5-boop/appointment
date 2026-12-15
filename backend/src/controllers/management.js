@@ -48,9 +48,9 @@ function managedHospitalFilter(user) {
   return { _id: hospitalId };
 }
 function assignedHospitalFilter(user) {
-  if (user.role !== "hospital_admin") return {};
+  if (user.role !== "hospital_admin" && user.role !== "nurse") return {};
   const hospitalId = assignedHospitalId(user);
-  if (!hospitalId) throw new AppError(403, "Your administrator account is not assigned to a hospital.");
+  if (!hospitalId) throw new AppError(403, "Your account is not assigned to a hospital.");
   return { hospital: hospitalId };
 }
 function assignedHospital(user) {
@@ -776,9 +776,12 @@ export async function managementHandler17(request, response) {
 export async function managementHandler18(request, response) {
   const page = Math.max(Number(request.query.page) || 1, 1);
   const filter = request.user.role === "hospital_admin"
-    ? { role: "receptionist", hospital: assignedHospital(request.user) }
+    ? { role: { $in: ["nurse", "receptionist"] }, hospital: assignedHospital(request.user) }
     : {};
-  const users = await User.find(filter).select("name email role isActive createdAt hospital").populate("hospital", "name").sort({ createdAt: -1 }).skip((page - 1) * 25).limit(25);
+  const userFields = ["staff_admin", "admin", "super_admin"].includes(request.user.role)
+    ? "name email role isActive createdAt hospital +lockedUntil"
+    : "name email role isActive createdAt hospital";
+  const users = await User.find(filter).select(userFields).populate("hospital", "name").sort({ createdAt: -1 }).skip((page - 1) * 25).limit(25);
   return response.json({ users, page, pageSize: 25 });
 }
 
@@ -965,7 +968,10 @@ export async function managementHandler26(request, response) {
   if (email !== undefined) await User.updateOne({ _id: patient.user }, { $set: { email } }, { runValidators: true });
   if (phone !== undefined) {
     patient.phone = phone;
-    await User.updateOne({ _id: patient.user }, { $set: { phone } });
+    await User.updateOne(
+      { _id: patient.user },
+      { $set: { phone, phoneIdentity: phone.replace(/\D/g, "") || undefined } },
+    );
   }
   Object.assign(patient, details);
   await patient.save();
@@ -984,7 +990,7 @@ export async function managementHandler28(request, response) {
   const userFilter = {
     _id: id,
     ...(request.user.role === "hospital_admin" ? {
-      role: "receptionist",
+      role: { $in: ["nurse", "receptionist"] },
       hospital: assignedHospital(request.user),
     } : {}),
   };
@@ -1001,6 +1007,13 @@ export async function managementHandler28(request, response) {
     const patient = await Patient.findOne({ user: user._id }).select("_id");
     if (patient) await writeAuditLog(request, "patient.account_status_updated", "Patient", patient._id, { isActive: user.isActive });
   }
+  if (["nurse", "receptionist"].includes(user.role)) {
+    await writeAuditLog(request, "staff.account_status_updated", "User", user._id, {
+      role: user.role,
+      isActive: user.isActive,
+      hospitalId: user.hospital?.toString(),
+    });
+  }
   return response.json({ user });
 }
 
@@ -1012,7 +1025,19 @@ export async function managementHandler29(request, response) {
     Appointment.find(filter).sort({ date: -1, createdAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).populate(appointmentPopulate),
     Appointment.countDocuments(filter),
   ]);
-  return response.json({ appointments, page, pageSize, total, totalPages: Math.ceil(total / pageSize) });
+  const operationalAppointments = request.user.role === "nurse"
+    ? appointments.map((appointment) => ({
+      _id: appointment._id,
+      date: appointment.date,
+      slot: appointment.slot,
+      status: appointment.status,
+      visitType: appointment.visitType,
+      patient: appointment.patient?.user?.name ? { user: { name: appointment.patient.user.name } } : null,
+      doctor: appointment.doctor ? { name: appointment.doctor.name, speciality: appointment.doctor.speciality } : null,
+      hospital: appointment.hospital?.name ? { name: appointment.hospital.name } : null,
+    }))
+    : appointments;
+  return response.json({ appointments: operationalAppointments, page, pageSize, total, totalPages: Math.ceil(total / pageSize) });
 }
 
 export async function managementHandler30(request, response) {
@@ -1272,5 +1297,63 @@ export async function managementHandler45(request, response) {
     pageSize,
     total,
     totalPages: Math.ceil(total / pageSize),
+  });
+}
+
+export async function managementHandler46(request, response) {
+  const id = parseId(request.params.id);
+  const user = await User.findById(id).select("+failedLoginAttempts +lockedUntil");
+  if (!user) throw new AppError(404, "User was not found.");
+
+  const wasLocked = Boolean(user.lockedUntil && user.lockedUntil.getTime() > Date.now());
+  const previousFailedLoginAttempts = user.failedLoginAttempts || 0;
+  user.failedLoginAttempts = 0;
+  user.lockedUntil = null;
+  await user.save();
+  await writeAuditLog(request, "user.account_unlocked", "User", user._id, {
+    wasLocked,
+    previousFailedLoginAttempts,
+  });
+
+  return response.json({
+    message: "Account login lock cleared.",
+    user: {
+      id: user._id,
+      email: user.email,
+      role: user.role,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+    },
+  });
+}
+
+export async function managementHandler47(request, response) {
+  const assignedId = assignedHospital(request.user);
+  if (assignedId && request.body.hospitalId !== assignedId) {
+    throw new AppError(403, "You can only add nurses to your assigned hospital.");
+  }
+  const hospital = await Hospital.findOne({ _id: assignedId || request.body.hospitalId, isActive: true }).select("_id name");
+  if (!hospital) throw new AppError(404, "An active hospital was not found.");
+  if (await User.exists({ email: request.body.email })) {
+    throw new AppError(409, "An account with this email already exists.");
+  }
+  const user = await User.create({
+    name: request.body.name,
+    email: request.body.email,
+    phone: request.body.phone,
+    role: "nurse",
+    hospital: hospital._id,
+    passwordHash: await bcrypt.hash(request.body.password, 12),
+  });
+  await writeAuditLog(request, "nurse.created", "User", user._id, { hospitalId: hospital._id.toString() });
+  return response.status(201).json({
+    user: {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      isActive: user.isActive,
+      hospital,
+    },
   });
 }

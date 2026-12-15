@@ -2,7 +2,7 @@
 
 MediBook is a full-stack hospital appointment application with a responsive React/Vite/Tailwind frontend and a Node/Express/MongoDB API. Patients can search and sort clinicians, request and manage appointments, view scheduled visits in a calendar, export their visit list, keep family contact profiles, and review their care history. Approved doctors can manage appointment requests and dated availability, create encrypted clinical records and prescriptions for completed visits, and view verified payment totals and patient reviews. Administrators manage users, clinician verification, hospitals, departments, appointments, exports, and analytics.
 Administrators can use `/admin` (also available at `/dashboard`). The `staff_admin` role is supported alongside the existing administrator roles; only server-provisioned accounts can use administrative APIs.
-MediBook provides separate Super Admin, Hospital Admin, Receptionist, Doctor, and Patient workspaces. Super Admin uses the Hospital Staff Portal sign-in selector; Hospital Admins and receptionists are scoped to their assigned hospital, while clinical record contents remain available only to patients and authorized treating doctors. This repository uses MongoDB/Mongoose rather than Supabase, so these permissions are enforced by the API and database queries; there is no Supabase schema or RLS migration.
+MediBook provides separate Super Admin, Hospital Admin, Receptionist, Nurse, Doctor, and Patient workspaces. Super Admin uses the Hospital Staff Portal sign-in selector; Hospital Admins, receptionists, and nurses are scoped to their assigned hospital. Nurses have operations-only access to appointments, admissions, beds, and emergency requests; they cannot access medical-record contents. Super Admin can configure Hospital Admin and Nurse role defaults, and Hospital Admins can adjust permissions only for nurses at their own hospital. This repository uses MongoDB/Mongoose rather than Supabase, so these permissions are enforced by the API and database queries; there is no Supabase schema or RLS migration.
 The admin dashboard includes hospital bed inventories. Staff enter verified capacity and current occupancy per hospital; the dashboard computes availability and refreshes saved figures every 30 seconds. It is not connected to an external hospital information system, so figures must be updated by authorized staff.
 Patients can search hospitals and review live room/bed availability, facilities, and verified contact details before submitting an admission request. Requests remain pending without reserving inventory. Authorized hospital staff review requests; approval atomically reserves a matching available bed, admission confirmation marks it occupied, and discharge releases it. Public availability returns aggregate counts, never occupied room or bed identifiers. Admins manage rooms, prices, facilities, images, and room-to-bed inventory from the role dashboards.
 The doctor workspace uses database-backed appointment, review, and verified payment data. Doctors can review and search paginated appointments, manage a daily/weekly/monthly calendar, accept or decline requests, check in patients, start and complete consultations, record no-shows, cancel or reschedule with reasons, view authorized patient history, request follow-ups, and block availability dates. Slot changes are published through authenticated Socket.IO events with polling fallback. Availability is published for individual dates; recurring workweeks, video-call service, payout settlement, and AI-assisted clinical documentation are not connected. Prescriptions are stored as encrypted records and can be printed or saved as PDF through the browser.
@@ -96,7 +96,7 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | Method | Path | Access / purpose |
 | --- | --- | --- |
 | `GET` | `/` | Backend status |
-| `GET` | `/api/health` | Readiness and MongoDB status (503 while disconnected) |
+| `GET` | `/api/health` | Readiness with `success`, `message`, and MongoDB `database` status (503 while disconnected) |
 | `POST` | `/api/auth/register` | Public patient or doctor registration |
 | `POST` | `/api/auth/login` | Public login |
 | `GET` | `/api/auth/me`, `/api/auth/profile` | Current account/profile |
@@ -107,7 +107,7 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `GET` | `/api/doctors/:id/availability?from=YYYY-MM-DD&to=YYYY-MM-DD` | Public availability lookup |
 | `GET`, `POST` | `/api/emergency/hospitals`, `/api/emergency/requests` | Emergency facility lookup and authenticated SOS request |
 | `GET` | `/api/emergency/requests/me` | Current user’s emergency request history |
-| `GET`, `PATCH` | `/api/emergency/requests`, `/api/emergency/requests/:id/status` | Staff-only emergency queue and validated status transitions |
+| `GET`, `PATCH` | `/api/emergency/requests`, `/api/emergency/requests/:id/status` | Staff-only emergency queue and validated status transitions; nurses see and update requests for their assigned hospital only |
 | `GET`, `POST`, `DELETE` | `/api/family` | Patient-owned family contact profiles |
 | `GET`, `PATCH` | `/api/doctors/me` | Doctor profile, including the configurable average consultation duration (5–120 minutes) |
 | `GET` | `/api/doctors/me/dashboard` | Doctor-only all-time appointment/payment aggregates and seven-day appointment counts |
@@ -154,17 +154,21 @@ Protected routes use `Authorization: Bearer <JWT>`. Registration allows patient 
 | `GET` | `/api/medical-records/:id/preview`, `/download` | Patient or explicitly authorized treating doctor; five-minute signed file access |
 | `DELETE` | `/api/medical-records/:id` | Patient deletes a private file they personally uploaded |
 | `GET` | `/api/admin/medical-records/overview` | Admin-only storage counts, upload-error metrics, manual-retention policy, and metadata-only access audit |
+| `GET` | `/api/admin/permission-policies` | Super Admin lists configurable Hospital Admin and Nurse permission defaults |
+| `PUT` | `/api/admin/permission-policies/:role` | Super Admin updates permission defaults within the role's enforced permission ceiling |
+| `GET`, `PUT` | `/api/admin/users/:id/permissions` | Hospital Admin manages an assigned Nurse's permissions; cross-hospital staff records are not accessible |
+| `POST` | `/api/admin/nurses` | Hospital Admin creates a Nurse account assigned to their own hospital |
 | `POST` | `/api/reviews` | Patient review for a completed visit |
 | `GET` | `/api/admin/analytics`, `/api/admin/users`, `/api/admin/doctors`, `/api/admin/specializations`, `/api/admin/hospitals`, `/api/admin/newsletter` | Admin analytics, accounts, clinicians, contact settings, and saved newsletter subscriptions |
 | `GET` | `/api/admin/bed-availability` | Protected bed capacity and occupancy summary for configured hospitals |
-| `GET` | `/api/beds`, `/api/beds/options` | Authenticated per-bed inventory, filtered status totals, and scoped hospital/department/filter options; receptionists and hospital admins are restricted to their assigned hospital |
+| `GET` | `/api/beds`, `/api/beds/options` | Authenticated per-bed inventory, filtered status totals, and scoped hospital/department/filter options; receptionists, nurses, and hospital admins are restricted to their assigned hospital |
 | `POST`, `PATCH` | `/api/beds`, `/api/beds/:id` | Admin or hospital-admin bed creation and detail/status updates; bed numbers are unique within each hospital |
-| `POST` | `/api/beds/:id/assign`, `/api/beds/:id/discharge` | Admin, hospital-admin, or assigned-hospital receptionist changes between available/reserved and occupied/available; operations are audited |
+| `POST` | `/api/beds/:id/assign`, `/api/beds/:id/discharge` | Admin, hospital-admin, or assigned-hospital receptionist/nurse changes between available/reserved and occupied/available; operations are audited |
 | `GET` | `/api/admissions/hospitals`, `/api/admissions/hospitals/:id`, `/api/admissions/room-types` | Public directory of active, verified hospitals; filters include name/location, specialty, ownership, and hospital type, with paginated results, live bed/room counts, and doctors with actual open slots |
 | `GET` | `/api/admissions/rooms` | Staff room inventory, scoped to the receptionist or hospital administrator's assigned hospital |
 | `POST`, `PATCH` | `/api/admissions/rooms`, `/api/admissions/rooms/:id` | Admin/hospital-admin room creation and updates, including type, facilities, price, and status |
 | `POST` | `/api/admissions/rooms/:id/image` | Admin/hospital-admin room image upload |
-| `GET`, `POST` | `/api/admissions/bookings/me`, `/api/admissions/bookings` | Patient's own booking history and patient admission request creation |
+| `GET`, `POST` | `/api/admissions/bookings/me`, `/api/admissions/bookings` | Patient's own booking history/request creation; assigned-hospital nurses can review and operate admission requests without room-administration access |
 | `PATCH` | `/api/admissions/bookings/:id/cancel` | Patient cancels their own eligible pending admission request |
 | `GET` | `/api/admissions/bookings` | Staff admission queue with current matching-bed counts and hospital-scoped access |
 | `PATCH` | `/api/admissions/bookings/:id/status` | Staff review or reject requests through validated status transitions |

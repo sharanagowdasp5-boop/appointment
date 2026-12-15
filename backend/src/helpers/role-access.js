@@ -16,7 +16,11 @@ const hospitalAdminRoutes = [
   ["DELETE", new RegExp(`^/departments/${objectIdPattern}/?$`, "i")],
   ["GET", /^\/analytics\/?$/],
   ["GET", /^\/users\/?$/],
+  ["GET", new RegExp(`^/users/${objectIdPattern}/permissions/?$`, "i")],
+  ["PUT", new RegExp(`^/users/${objectIdPattern}/permissions/?$`, "i")],
   ["POST", /^\/receptionists\/?$/],
+  ["POST", /^\/nurses\/?$/],
+  ["POST", /^\/nurses\/?$/],
   ["PATCH", new RegExp(`^/users/${objectIdPattern}/status/?$`, "i")],
   ["GET", /^\/patients\/?$/],
   ["GET", /^\/patients\/export\.csv\/?$/],
@@ -33,6 +37,11 @@ const hospitalAdminRoutes = [
   ["GET", /^\/bed-availability\/?$/],
 ];
 
+const nurseRoutes = [
+  ["GET", /^\/appointments\/?$/],
+  ["GET", /^\/bed-availability\/?$/],
+];
+
 export function isPlatformAdminRole(role) {
   return platformAdminRoles.has(role);
 }
@@ -46,6 +55,9 @@ export function canAccessAdminRoute(user, method, path) {
   if (isPlatformAdminRole(user?.role)) return true;
   if (user?.role === "receptionist") {
     return method === "PATCH" && new RegExp(`^/payments/${objectIdPattern}/cash-collected/?$`, "i").test(path);
+  }
+  if (user?.role === "nurse") {
+    return nurseRoutes.some(([allowedMethod, route]) => allowedMethod === method && route.test(path));
   }
   if (user?.role !== "hospital_admin") return false;
   return hospitalAdminRoutes.some(([allowedMethod, route]) => allowedMethod === method && route.test(path));

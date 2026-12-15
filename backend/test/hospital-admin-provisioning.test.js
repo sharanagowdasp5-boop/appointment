@@ -3,7 +3,7 @@ import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
-import { Appointment, AuditLog, Department, Doctor, Hospital, Payment, User } from "../src/models/index.js";
+import { Appointment, AuditLog, Department, Doctor, Hospital, Payment, RolePermissionPolicy, User } from "../src/models/index.js";
 import { errorHandler } from "../src/middleware/index.js";
 import { adminRouter } from "../src/routes/management.js";
 
@@ -37,6 +37,7 @@ async function startApi(context, role) {
     isActive: true,
     tokenVersion: 0,
   }));
+  context.mock.method(RolePermissionPolicy, "findOne", () => queryResult(null));
   const app = express();
   app.use(express.json());
   app.use("/api/admin", adminRouter);
@@ -86,6 +87,41 @@ test("system administrators create hospital-admin accounts scoped to active hosp
   const result = await response.json();
   assert.equal(result.user.role, "hospital_admin");
   assert.equal(result.user.hospital.name, "Community Hospital");
+  assert.equal("passwordHash" in result.user, false);
+});
+
+test("hospital administrators can provision nurses only for their assigned hospital", async (context) => {
+  const hospital = { _id: hospitalId, name: "Assigned Hospital" };
+  let createdUser;
+  context.mock.method(Hospital, "findOne", () => queryResult(hospital));
+  context.mock.method(User, "exists", async () => null);
+  context.mock.method(User, "create", async (details) => {
+    createdUser = { ...details, _id: newUserId, isActive: true };
+    return createdUser;
+  });
+  context.mock.method(AuditLog, "create", async (entry) => entry);
+
+  const api = await startApi(context, "hospital_admin");
+  const response = await fetch(`${api.url}/api/admin/nurses`, {
+    method: "POST",
+    headers: { authorization: api.authorization, "content-type": "application/json" },
+    body: JSON.stringify({
+      name: "Taylor Nurse",
+      email: "NURSE@EXAMPLE.COM",
+      phone: "+1 555 0101",
+      password: "temporary-password-123",
+      hospitalId,
+    }),
+  });
+
+  assert.equal(response.status, 201);
+  assert.equal(createdUser.role, "nurse");
+  assert.equal(createdUser.email, "nurse@example.com");
+  assert.equal(createdUser.hospital, hospitalId);
+  assert.equal(await bcrypt.compare("temporary-password-123", createdUser.passwordHash), true);
+  const result = await response.json();
+  assert.equal(result.user.role, "nurse");
+  assert.equal(result.user.hospital.name, "Assigned Hospital");
   assert.equal("passwordHash" in result.user, false);
 });
 

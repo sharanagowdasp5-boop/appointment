@@ -1,12 +1,16 @@
 import { Router } from "express";
 import { AppError, asyncHandler, authorize, requireAuth, validate } from "../middleware/index.js";
 import { canAccessAdminRoute } from "../helpers/role-access.js";
+import { getAdminRoutePermission } from "../constants/permissions.js";
+import { userHasPermission } from "../helpers/permissions.js";
 import { doctorsRouter, hospitalsRouter } from "./doctors.js";
 import { receiveDepartmentImage, receiveDoctorImage, receiveHospitalImage } from "../services/doctor-images.js";
 import { buildBedAvailabilitySnapshot } from "../services/bed-availability.js";
-import { managementHandler1, managementHandler2, managementHandler3, managementHandler4, managementHandler5, managementHandler6, managementHandler7, managementHandler8, managementHandler9, managementHandler10, managementHandler11, managementHandler12, managementHandler13, managementHandler14, managementHandler15, managementHandler16, managementHandler17, managementHandler18, managementHandler19, managementHandler20, managementHandler21, managementHandler22, managementHandler23, managementHandler24, managementHandler25, managementHandler26, managementHandler27, managementHandler28, managementHandler29, managementHandler30, managementHandler31, managementHandler32, managementHandler33, managementHandler34, managementHandler35, managementHandler36, managementHandler37, managementHandler38, managementHandler39, managementHandler40, managementHandler41, managementHandler42, managementHandler43, managementHandler44, managementHandler45 } from "../controllers/management.js";
+import { managementHandler1, managementHandler2, managementHandler3, managementHandler4, managementHandler5, managementHandler6, managementHandler7, managementHandler8, managementHandler9, managementHandler10, managementHandler11, managementHandler12, managementHandler13, managementHandler14, managementHandler15, managementHandler16, managementHandler17, managementHandler18, managementHandler19, managementHandler20, managementHandler21, managementHandler22, managementHandler23, managementHandler24, managementHandler25, managementHandler26, managementHandler27, managementHandler28, managementHandler29, managementHandler30, managementHandler31, managementHandler32, managementHandler33, managementHandler34, managementHandler35, managementHandler36, managementHandler37, managementHandler38, managementHandler39, managementHandler40, managementHandler41, managementHandler42, managementHandler43, managementHandler44, managementHandler45, managementHandler46, managementHandler47 } from "../controllers/management.js";
+import { getStaffPermissionOverride, listRolePermissionPolicies, updateRolePermissionPolicy, updateStaffPermissionOverride } from "../controllers/permissions.js";
 import { createPatientSchema, hospitalAddressSchema, hospitalListQuerySchema, hospitalLocationSchema, managementRequestSchema1, managementRequestSchema2, managementRequestSchema3, managementRequestSchema4, managementRequestSchema5, managementRequestSchema6, managementRequestSchema7, managementRequestSchema8, managementRequestSchema9, managementRequestSchema10, managementRequestSchema11, managementRequestSchema12, managementRequestSchema13, managementRequestSchema14, managementRequestSchema15, patientAddressSchema, patientDetailsSchema, socialLinksSchema, socialUrlSchema, timeZoneSchema, updatePatientSchema } from "../validators/management.js";
 import { bedInventoryInputSchema } from "../validators/bed-availability.js";
+import { rolePermissionPolicySchema, userPermissionOverrideSchema } from "../validators/permissions.js";
 
 export const departmentRouter = Router();
 departmentRouter.get("/", asyncHandler(managementHandler1));
@@ -22,6 +26,18 @@ adminRouter.use((request, response, next) => {
   }
   return next();
 });
+adminRouter.use(asyncHandler(async (request, _response, next) => {
+  const permission = getAdminRoutePermission(request.method, request.path);
+  if (!permission || !await userHasPermission(request.user, permission)) {
+    throw new AppError(403, "You don’t have permission to access this admin feature.");
+  }
+  return next();
+}));
+
+adminRouter.get("/permission-policies", authorize("staff_admin", "admin", "super_admin"), asyncHandler(listRolePermissionPolicies));
+adminRouter.put("/permission-policies/:role", authorize("staff_admin", "admin", "super_admin"), validate(rolePermissionPolicySchema), asyncHandler(updateRolePermissionPolicy));
+adminRouter.get("/users/:id/permissions", asyncHandler(getStaffPermissionOverride));
+adminRouter.put("/users/:id/permissions", validate(userPermissionOverrideSchema), asyncHandler(updateStaffPermissionOverride));
 
 adminRouter.get("/queues/live", asyncHandler(managementHandler3));
 
@@ -71,6 +87,8 @@ adminRouter.get("/audit-logs", asyncHandler(managementHandler45));
 
 adminRouter.post("/receptionists", validate(managementRequestSchema7), asyncHandler(managementHandler19));
 
+adminRouter.post("/nurses", validate(managementRequestSchema7), asyncHandler(managementHandler47));
+
 adminRouter.post("/hospital-admins", authorize("staff_admin", "admin", "super_admin"), validate(managementRequestSchema8), asyncHandler(managementHandler20));
 
 adminRouter.patch("/receptionists/:id/hospital", validate(managementRequestSchema9), asyncHandler(managementHandler21));
@@ -88,6 +106,8 @@ adminRouter.patch("/patients/:id", validate(updatePatientSchema), asyncHandler(m
 adminRouter.get("/newsletter", asyncHandler(managementHandler27));
 
 adminRouter.patch("/users/:id/status", validate(managementRequestSchema10), asyncHandler(managementHandler28));
+
+adminRouter.patch("/users/:id/unlock", authorize("staff_admin", "admin", "super_admin"), asyncHandler(managementHandler46));
 
 adminRouter.get("/appointments", asyncHandler(managementHandler29));
 

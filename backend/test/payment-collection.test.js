@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { Appointment, AuditLog, Patient, Payment, User } from "../src/models/index.js";
+import { Appointment, AuditLog, Patient, Payment, RolePermissionPolicy, User } from "../src/models/index.js";
 import { errorHandler } from "../src/middleware/index.js";
 import { adminRouter } from "../src/routes/management.js";
 
@@ -21,6 +21,7 @@ test("reception can record cash only for a confirmed appointment and persists th
   let collectedFilter;
   let collectedUpdate;
   context.mock.method(User, "findById", async (id) => ({ _id: id, role: "receptionist", hospital: hospitalId, isActive: true }));
+  context.mock.method(RolePermissionPolicy, "findOne", () => ({ select: () => ({ lean: async () => null }) }));
   context.mock.method(Payment, "findOne", async () => ({
     _id: paymentId,
     appointment: appointmentId,

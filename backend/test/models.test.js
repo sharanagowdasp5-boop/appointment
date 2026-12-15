@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   Appointment,
   Availability,
+  AuditLog,
   Bed,
   ChatHistory,
   ClinicQueue,
@@ -16,6 +17,7 @@ import {
   Patient,
   Payment,
   ReceptionistAttendance,
+  RolePermissionPolicy,
   Review,
   Specialization,
   User,
@@ -25,8 +27,8 @@ import { loginSchema, registrationSchema } from "../src/validators/auth.js";
 
 test("all required MediBook collections have Mongoose models", () => {
   assert.deepEqual(
-    [User, Patient, Doctor, Hospital, Department, Bed, Specialization, Appointment, ClinicQueue, Availability, Payment, MedicalRecord, MedicalAccessLog, Notification, Review, ChatHistory, NewsletterSubscription, ReceptionistAttendance].map((item) => item.modelName),
-    ["User", "Patient", "Doctor", "Hospital", "Department", "Bed", "Specialization", "Appointment", "ClinicQueue", "Availability", "Payment", "MedicalRecord", "MedicalAccessLog", "Notification", "Review", "ChatHistory", "NewsletterSubscription", "ReceptionistAttendance"],
+    [User, RolePermissionPolicy, Patient, Doctor, Hospital, Department, Bed, Specialization, Appointment, ClinicQueue, Availability, Payment, MedicalRecord, MedicalAccessLog, Notification, Review, ChatHistory, NewsletterSubscription, ReceptionistAttendance].map((item) => item.modelName),
+    ["User", "RolePermissionPolicy", "Patient", "Doctor", "Hospital", "Department", "Bed", "Specialization", "Appointment", "ClinicQueue", "Availability", "Payment", "MedicalRecord", "MedicalAccessLog", "Notification", "Review", "ChatHistory", "NewsletterSubscription", "ReceptionistAttendance"],
   );
 });
 
@@ -112,6 +114,7 @@ test("login portal role and receptionist shift time are validated server-side", 
   assert.equal(loginSchema.safeParse({ ...base, portalRole: "receptionist" }).success, false);
   assert.equal(loginSchema.safeParse({ ...base, portalRole: "doctor", shiftStartTime: "09:15" }).success, false);
   assert.equal(loginSchema.safeParse({ ...base, portalRole: "super_admin" }).success, true);
+  assert.equal(loginSchema.safeParse({ ...base, portalRole: "nurse" }).success, true);
   assert.equal(isAccountAllowedForPortal("staff_admin", "hospital_admin"), false);
   assert.equal(isAccountAllowedForPortal("staff_admin", "super_admin"), true);
   assert.equal(isAccountAllowedForPortal("admin", "super_admin"), true);
@@ -129,12 +132,29 @@ test("password hashes and medical-record content are excluded from default queri
   assert.equal(User.schema.path("passwordHash").options.select, false);
   assert.equal(User.schema.path("failedLoginAttempts").options.select, false);
   assert.equal(User.schema.path("lockedUntil").options.select, false);
+  assert.equal(User.schema.path("phoneIdentity").options.select, false);
   assert.equal(User.schema.path("tokenVersion").options.select, false);
+  assert.ok(User.schema.indexes().some(([keys, options]) => keys.phoneIdentity === 1 && options.unique && options.sparse));
+  assert.notEqual(AuditLog.schema.path("actor").options.required, true);
   assert.equal(MedicalRecord.schema.path("content").options.select, false);
   assert.ok(MedicalRecord.schema.path("sharedWith"));
   assert.equal(MedicalRecord.schema.path("recordDate").instance, "Date");
   assert.ok(MedicalAccessLog.schema.path("action").enumValues.includes("upload-failed"));
   assert.ok(User.schema.path("role").enumValues.includes("staff_admin"));
+  assert.ok(User.schema.path("role").enumValues.includes("nurse"));
+  assert.equal(User.schema.path("permissionOverrides").options.select, false);
+});
+
+test("user phone identity is normalized before save for unique account checks", async () => {
+  const user = new User({
+    name: "Phone Identity Test",
+    email: "phone-identity@example.test",
+    phone: "+1 (555) 0100",
+    passwordHash: "hashed-password",
+    role: "patient",
+  });
+  await user.validate();
+  assert.equal(user.phoneIdentity, "15550100");
 });
 
 test("patient and doctor registration validate role-specific details", () => {

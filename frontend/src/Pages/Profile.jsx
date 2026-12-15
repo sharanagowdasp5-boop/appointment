@@ -216,37 +216,51 @@ export default function Profile() {
       {notice && <div className="success-banner" role="status"><span>✓</span>{notice}<button onClick={() => setNotice("")} aria-label="Dismiss">×</button></div>}
       {doctor?.approvalStatus === "pending" && <div className="profile-review-note" role="status">Your doctor profile is awaiting hospital review. It will appear in the directory after approval.</div>}
       {doctor?.approvalStatus === "rejected" && <div className="inline-error error-banner" role="alert">Your doctor registration was not approved. Contact the hospital administrator for details.</div>}
+      <section className="profile-overview-card" aria-label="Account overview">
+        <div className="profile-overview-avatar">
+          {user?.role === "doctor"
+            ? <DoctorImage src={doctor?.image} name={form.name || user?.name} alt={`${form.name || user?.name || "Doctor"} profile`} className="profile-overview-photo" />
+            : <span aria-hidden="true">{(form.name || user?.name || "U").trim().slice(0, 1).toUpperCase()}</span>}
+        </div>
+        <div className="profile-overview-copy">
+          <span className="profile-overview-label">ACCOUNT OVERVIEW</span>
+          <h2>{form.name || user?.name || "Your account"}</h2>
+          <p>{user?.email || "Email address not available"}</p>
+        </div>
+        <div className="profile-overview-actions">
+          <span className="profile-role-chip">{user?.role?.replaceAll("_", " ") || "Member"}</span>
+          <a className="profile-edit-link" href="#profile-details">Edit details <span aria-hidden="true">↓</span></a>
+        </div>
+      </section>
       <section className="staff-card profile-card" id="profile-details">
         <form className="manage-form profile-form" onSubmit={save}>
           <div className="staff-section-heading"><div><h2>Personal information</h2><p>{user?.role === "doctor" ? "Changes to clinical qualifications are sent back for review." : "These details are kept with your private account."}</p></div><span className="status-pill">{user?.role}</span></div>
-          <label>Full name<input name="name" value={form.name} onChange={update} minLength="2" maxLength="80" required /></label>
-          <label>Email address<input value={user?.email || ""} readOnly /></label>
-          <label>Phone number<input name="phone" type="tel" value={form.phone} onChange={update} minLength="7" maxLength="30" required /></label>
-          {user?.role === "patient" && <>
-            <div className="manage-form-row">
+          <div className="profile-fields-grid">
+            <label>Full name<input name="name" value={form.name} onChange={update} minLength="2" maxLength="80" required /></label>
+            <label>Email address<input type="email" value={user?.email || ""} readOnly /></label>
+            <label>Phone number<input name="phone" type="tel" value={form.phone} onChange={update} minLength="7" maxLength="30" required /></label>
+            {user?.role === "patient" && <>
               <label>Age<input name="age" type="number" value={form.age} onChange={update} min="1" max="120" required /></label>
               <label>Gender<select name="gender" value={form.gender} onChange={update} required><option value="">Select</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option><option value="prefer-not-to-say">Prefer not to say</option></select></label>
-            </div>
-          </>}
-          {user?.role === "doctor" && <>
-            <div className="profile-review-note"><strong>Registration status:</strong> {doctor?.approvalStatus || "approved"}{doctor?.licenseNumber && <span> · License on file: {doctor.licenseNumber}</span>}</div>
-            <div className="doctor-profile-image-setting">
-              <DoctorImage src={doctor?.image} name={doctor?.name} alt={`${doctor?.name || "Doctor"} profile`} className="doctor-profile-photo" />
-              <label>Profile picture
-                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadProfileImage} disabled={uploadingImage} />
-                <small>JPEG, PNG, or WebP · maximum 5 MB. Upload only an image you’re authorized to use.</small>
-              </label>
-              {uploadingImage && <span className="muted-copy" role="status">Uploading image…</span>}
-            </div>
-            <label>Medical specialization<input name="speciality" value={form.speciality} onChange={update} minLength="2" maxLength="100" required /></label>
-            <div className="manage-form-row">
+            </>}
+            {user?.role === "doctor" && <>
+              <div className="profile-review-note"><strong>Registration status:</strong> {doctor?.approvalStatus || "approved"}{doctor?.licenseNumber && <span> · License on file: {doctor.licenseNumber}</span>}</div>
+              <div className="doctor-profile-image-setting">
+                <DoctorImage src={doctor?.image} name={doctor?.name} alt={`${doctor?.name || "Doctor"} profile`} className="doctor-profile-photo" />
+                <label>Profile picture
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadProfileImage} disabled={uploadingImage} />
+                  <small>JPEG, PNG, or WebP · maximum 5 MB. Upload only an image you’re authorized to use.</small>
+                </label>
+                {uploadingImage && <span className="muted-copy" role="status">Uploading image…</span>}
+              </div>
+              <label>Medical specialization<input name="speciality" value={form.speciality} onChange={update} minLength="2" maxLength="100" required /></label>
               <label>Qualification<input name="degree" value={form.degree} onChange={update} maxLength="120" required /></label>
               <label>Experience<input name="experience" value={form.experience} onChange={update} maxLength="80" required /></label>
-            </div>
-            <label>Consultation fee (INR)<input name="fees" type="number" value={form.fees} onChange={update} min="0" max="100000" required /></label>
-            <label>About your practice<textarea name="about" value={form.about} onChange={update} maxLength="2000" rows="4" /></label>
-          </>}
-          <button type="submit" className="button button-primary button-small" disabled={saving}>{saving ? "Saving profile…" : "Save changes"}</button>
+              <label>Consultation fee (INR)<input name="fees" type="number" value={form.fees} onChange={update} min="0" max="100000" required /></label>
+              <label className="profile-field-wide">About your practice<textarea name="about" value={form.about} onChange={update} maxLength="2000" rows="4" /></label>
+            </>}
+          </div>
+          <button type="submit" className="button button-primary button-small profile-save-button" disabled={saving}>{saving ? "Saving profile…" : "Save changes"}</button>
         </form>
       </section>
       <section className="staff-card profile-security-card" id="account-settings" aria-labelledby="account-access-heading">
@@ -254,40 +268,42 @@ export default function Profile() {
         <button type="button" className="button button-outline button-small profile-logout-button" onClick={logout}>Log out</button>
       </section>
       {user?.role === "patient" && <>
-        <section className="staff-card profile-family-card">
-          <div className="staff-section-heading"><div><h2>Family care profiles</h2><p>Save contact details for people you help care for. These profiles remain separate from your account and records.</p></div><span className="appointment-count">{familyMembers.length} profiles</span></div>
-          {familyError && <p className="inline-error" role="alert">{familyError}</p>}
-          {familyLoading ? <p className="muted-copy">Loading family profiles…</p> : familyMembers.length > 0 && <div className="family-member-list">
-            {familyMembers.map((member) => <div className="family-member-row" key={member._id}>
-              <span className="family-member-avatar" aria-hidden="true">{member.name.slice(0, 1).toUpperCase()}</span>
-              <span className="family-member-copy"><strong>{member.name}</strong><small>{member.relationship}{member.dateOfBirth ? ` · Born ${new Date(member.dateOfBirth).toLocaleDateString()}` : ""}{member.phone ? ` · ${member.phone}` : ""}</small></span>
-              <button type="button" className="subtle-button" onClick={() => removeFamilyMember(member)}>Remove</button>
-            </div>)}
-          </div>}
-          {!familyLoading && !familyMembers.length && <p className="muted-copy">No family profiles yet. Add one below when you manage care for someone else.</p>}
-          <form className="manage-form family-member-form" onSubmit={addFamilyMember}>
-            <strong>Add a family profile</strong>
-            <div className="manage-form-row">
-              <label>Full name<input name="name" value={familyForm.name} onChange={updateFamilyForm} minLength="2" maxLength="80" autoComplete="off" required /></label>
-              <label>Relationship<input name="relationship" value={familyForm.relationship} onChange={updateFamilyForm} minLength="2" maxLength="40" placeholder="e.g. Parent" required /></label>
-              <label>Date of birth (optional)<input name="dateOfBirth" type="date" max={new Date().toISOString().slice(0, 10)} value={familyForm.dateOfBirth} onChange={updateFamilyForm} /></label>
-              <label>Gender (optional)<select name="gender" value={familyForm.gender} onChange={updateFamilyForm}><option value="">Not specified</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option><option value="prefer-not-to-say">Prefer not to say</option></select></label>
-              <label>Phone (optional)<input name="phone" type="tel" value={familyForm.phone} onChange={updateFamilyForm} maxLength="30" /></label>
-            </div>
-            <button type="submit" className="button button-outline button-small" disabled={savingFamilyMember}>{savingFamilyMember ? "Adding profile…" : "Add family profile"}</button>
-          </form>
-        </section>
-        <section className="staff-card medical-records-card" id="medical-records">
-          <div className="staff-section-heading"><div><h2>Medical records</h2><p>Private records shared with your account by your care team.</p></div><span className="appointment-count">{medicalRecords.length} records</span></div>
-          <p className="record-privacy-note">Record details are loaded only for your signed-in patient account. Contact your care team if something looks incorrect.</p>
-          {recordsError && <p className="inline-error" role="alert">Medical records could not be loaded: {recordsError}</p>}
-          {recordsLoading ? <p className="muted-copy">Loading your medical records…</p> : medicalRecords.length ? <div className="medical-record-list">
-            {medicalRecords.map((record) => <details className="medical-record-item" key={record.id}>
-              <summary><span><strong>{record.title}</strong><small>{record.recordType.replace("-", " ")} · {new Date(record.createdAt).toLocaleDateString()}</small></span><span className="record-open-label">View record</span></summary>
-              <p>{record.content}</p>
-            </details>)}
-          </div> : !recordsError && <p className="muted-copy">Your care team has not added any medical records yet.</p>}
-        </section>
+        <div className="profile-resources-grid">
+          <section className="staff-card profile-family-card">
+            <div className="staff-section-heading"><div><h2>Family care profiles</h2><p>Save contact details for people you help care for. These profiles remain separate from your account and records.</p></div><span className="appointment-count">{familyMembers.length} profiles</span></div>
+            {familyError && <p className="inline-error" role="alert">{familyError}</p>}
+            {familyLoading ? <p className="muted-copy">Loading family profiles…</p> : familyMembers.length > 0 && <div className="family-member-list">
+              {familyMembers.map((member) => <div className="family-member-row" key={member._id}>
+                <span className="family-member-avatar" aria-hidden="true">{member.name.slice(0, 1).toUpperCase()}</span>
+                <span className="family-member-copy"><strong>{member.name}</strong><small>{member.relationship}{member.dateOfBirth ? ` · Born ${new Date(member.dateOfBirth).toLocaleDateString()}` : ""}{member.phone ? ` · ${member.phone}` : ""}</small></span>
+                <button type="button" className="subtle-button" onClick={() => removeFamilyMember(member)}>Remove</button>
+              </div>)}
+            </div>}
+            {!familyLoading && !familyMembers.length && <p className="muted-copy">No family profiles yet. Add one below when you manage care for someone else.</p>}
+            <form className="manage-form family-member-form" onSubmit={addFamilyMember}>
+              <strong>Add a family profile</strong>
+              <div className="manage-form-row">
+                <label>Full name<input name="name" value={familyForm.name} onChange={updateFamilyForm} minLength="2" maxLength="80" autoComplete="off" required /></label>
+                <label>Relationship<input name="relationship" value={familyForm.relationship} onChange={updateFamilyForm} minLength="2" maxLength="40" placeholder="e.g. Parent" required /></label>
+                <label>Date of birth (optional)<input name="dateOfBirth" type="date" max={new Date().toISOString().slice(0, 10)} value={familyForm.dateOfBirth} onChange={updateFamilyForm} /></label>
+                <label>Gender (optional)<select name="gender" value={familyForm.gender} onChange={updateFamilyForm}><option value="">Not specified</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option><option value="prefer-not-to-say">Prefer not to say</option></select></label>
+                <label>Phone (optional)<input name="phone" type="tel" value={familyForm.phone} onChange={updateFamilyForm} maxLength="30" /></label>
+              </div>
+              <button type="submit" className="button button-outline button-small" disabled={savingFamilyMember}>{savingFamilyMember ? "Adding profile…" : "Add family profile"}</button>
+            </form>
+          </section>
+          <section className="staff-card medical-records-card" id="medical-records">
+            <div className="staff-section-heading"><div><h2>Medical records</h2><p>Private records shared with your account by your care team.</p></div><span className="appointment-count">{medicalRecords.length} records</span></div>
+            <p className="record-privacy-note">Record details are loaded only for your signed-in patient account. Contact your care team if something looks incorrect.</p>
+            {recordsError && <p className="inline-error" role="alert">Medical records could not be loaded: {recordsError}</p>}
+            {recordsLoading ? <p className="muted-copy">Loading your medical records…</p> : medicalRecords.length ? <div className="medical-record-list">
+              {medicalRecords.map((record) => <details className="medical-record-item" key={record.id}>
+                <summary><span><strong>{record.title}</strong><small>{record.recordType.replace("-", " ")} · {new Date(record.createdAt).toLocaleDateString()}</small></span><span className="record-open-label">View record</span></summary>
+                <p>{record.content}</p>
+              </details>)}
+            </div> : !recordsError && <p className="muted-copy">Your care team has not added any medical records yet.</p>}
+          </section>
+        </div>
       </>}
     </div>
   );

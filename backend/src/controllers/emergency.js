@@ -4,7 +4,7 @@ import { canTransitionEmergencyStatus } from "../services/emergency-workflow.js"
 import { assignedHospitalId } from "../helpers/role-access.js";
 
 function scopedHospitalFilter(user) {
-  if (!["hospital_admin", "receptionist"].includes(user.role)) return {};
+  if (!["hospital_admin", "receptionist", "nurse"].includes(user.role)) return {};
   const hospitalId = assignedHospitalId(user);
   if (!hospitalId) throw new AppError(403, "Ask an administrator to assign your account to a hospital.");
   return { hospital: hospitalId };

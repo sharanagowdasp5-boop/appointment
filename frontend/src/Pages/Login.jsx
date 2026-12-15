@@ -60,6 +60,16 @@ const phoneCountries = [
   { country: "Vietnam", iso: "VN", dialCode: "+84" },
 ];
 
+function formatLockRemaining(seconds) {
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes
+    ? `${hours} hour${hours === 1 ? "" : "s"} ${remainingMinutes} minute${remainingMinutes === 1 ? "" : "s"}`
+    : `${hours} hour${hours === 1 ? "" : "s"}`;
+}
+
 export default function Login() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -224,7 +234,13 @@ export default function Login() {
         staffLogin: isStaffLogin,
       }), { replace: true, state: location.state?.fromState });
     } catch (requestError) {
-      setError(requestError.message);
+      const retryAfterSeconds = requestError.status === 423
+        ? Number(requestError.details?.retryAfterSeconds)
+        : 0;
+      const remaining = retryAfterSeconds > 0
+        ? ` Try again in ${formatLockRemaining(retryAfterSeconds)}.`
+        : "";
+      setError(`${requestError.message}${remaining}`);
     } finally {
       setLoading(false);
     }
