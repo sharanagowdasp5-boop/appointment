@@ -6,6 +6,9 @@ import { api, formatDate, hospitalDate } from "../api/client";
 import { formatPrescriptionContent } from "../services/medicalRecords";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
 import NotificationBell from "../Components/NotificationBell";
+import ThemeToggleButton from "../Components/ThemeToggleButton";
+import DoctorPatientChartModal from "../Components/DoctorPatientChartModal";
+import CallNursePanel from "../Components/CallNursePanel";
 
 const appointmentStatuses = ["all", "pending", "confirmed", "checked-in", "in-consultation", "completed", "cancelled", "rejected", "no-show"];
 const slotOptions = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"];
@@ -190,6 +193,23 @@ function DoctorDashboard() {
   const [recordDraft, setRecordDraft] = useState(emptyDraft);
   const [savingRecord, setSavingRecord] = useState(false);
   const [printRecord, setPrintRecord] = useState(null);
+  const [chartPatient, setChartPatient] = useState(null);
+  const [callNursePrefill, setCallNursePrefill] = useState(null);
+  const [assignedPatients, setAssignedPatients] = useState([]);
+  const [nurseRequests, setNurseRequests] = useState([]);
+
+  const loadCoordinationData = useCallback(async () => {
+    try {
+      const [patientsRes, nurseReqRes] = await Promise.allSettled([
+        api("/coordination/doctor/patients"),
+        api("/coordination/nurse-requests"),
+      ]);
+      if (patientsRes.status === "fulfilled") setAssignedPatients(patientsRes.value.patients || []);
+      if (nurseReqRes.status === "fulfilled") setNurseRequests(nurseReqRes.value.requests || []);
+    } catch {
+      // Non-fatal
+    }
+  }, []);
 
   const loadWorkspace = useCallback(async (background = false) => {
     if (background) setRefreshing(true);
@@ -281,17 +301,37 @@ function DoctorDashboard() {
 
   useEffect(() => { loadWorkspace(); }, [loadWorkspace]);
   useEffect(() => {
-    if (doctor?._id && (!doctor.approvalStatus || doctor.approvalStatus === "approved")) void loadAppointments();
-  }, [doctor?._id, doctor?.approvalStatus, loadAppointments]);
+    if (doctor?._id && (!doctor.approvalStatus || doctor.approvalStatus === "approved")) {
+      void loadAppointments();
+      void loadCoordinationData();
+    }
+  }, [doctor?._id, doctor?.approvalStatus, loadAppointments, loadCoordinationData]);
   const refreshRealtime = useCallback(async () => {
     if (!doctor?._id) return;
-    await Promise.all([loadWorkspace(true), loadAppointments()]);
-  }, [doctor?._id, loadAppointments, loadWorkspace]);
+    await Promise.all([loadWorkspace(true), loadAppointments(), loadCoordinationData()]);
+  }, [doctor?._id, loadAppointments, loadCoordinationData, loadWorkspace]);
   const refreshAvailabilityRealtime = useCallback((update) => {
     if (update && update.doctorId !== doctor?._id) return;
     setAvailabilityReload((current) => current + 1);
   }, [doctor?._id]);
-  const connection = useAppointmentUpdates(refreshRealtime, refreshAvailabilityRealtime);
+  const connection = useAppointmentUpdates(refreshRealtime, refreshAvailabilityRealtime, {
+    "nurse:request:created": () => { void loadCoordinationData(); },
+    "nurse:request:updated": (payload) => {
+      if (payload?.request) {
+        setNotice(`Nurse update: ${payload.request.requestType} for ${payload.request.patientCode} is now ${payload.request.status}.`);
+      }
+      void loadCoordinationData();
+    },
+    "nurse:request:escalated": (payload) => {
+      if (payload?.request) {
+        setNotice(`Escalation notice: ${payload.request.requestType} (${payload.request.patientCode}, Room ${payload.request.roomNumber}) escalated.`);
+      }
+      void loadCoordinationData();
+    },
+    "appointment:assigned": () => {
+      void refreshRealtime();
+    },
+  });
   useEffect(() => {
     if (loading || location.pathname !== "/dashboard" || !location.hash) return undefined;
     const frame = window.requestAnimationFrame(() => {
@@ -783,6 +823,7 @@ function DoctorDashboard() {
             </div>
             <div className="doctor-page-heading-actions flex items-center gap-3">
               <span className={`doctor-live-status ${connection}`}><i />{connection === "live" ? "Live updates" : "Auto-refresh enabled"}</span>
+              <ThemeToggleButton />
               <NotificationBell user={user} />
               <Link className="button button-outline button-small" to="/profile">My profile</Link>
               <button type="button" className="doctor-refresh-button" onClick={() => refreshRealtime()} disabled={refreshing} aria-label="Refresh dashboard data">
@@ -798,6 +839,9 @@ function DoctorDashboard() {
               <p>Your clinical day, appointments, and patient follow-up in one place.</p>
               <div className="doctor-welcome-actions">
                 <a className="button button-primary" href="#doctor-appointments">View appointments <span aria-hidden="true">→</span></a>
+                <a className="button button-outline" href="#doctor-call-nurse">Call Nurse</a>
+                <Link className="button button-outline" to="/doctor/ai-copilot">AI Copilot &amp; Ambient Notes</Link>
+                <Link className="button button-outline" to="/iot-monitoring">Live IoT Vitals</Link>
                 <Link className="button button-outline" to="/profile">Edit profile</Link>
               </div>
             </div>
@@ -940,6 +984,7 @@ function DoctorDashboard() {
                   {item.status === "confirmed" && appointmentStarted(item.date, item.slot, timeZone, today) && <button type="button" className="button button-outline button-small" disabled={savingAppointment === item._id} onClick={() => updateAppointment(item._id, "no-show", "Patient did not attend.")}>Mark no-show</button>}
                   {["pending", "confirmed"].includes(item.status) && <><button type="button" className="button button-outline button-small" onClick={() => { setRescheduleAppointmentId(rescheduleAppointmentId === item._id ? "" : item._id); setCancelAppointmentId(""); setRejectAppointmentId(""); setRescheduleDate(""); setRescheduleSlot(""); setAlternativeSlots([]); }}>Reschedule</button><button type="button" className="button button-outline button-small" onClick={() => { setCancelAppointmentId(cancelAppointmentId === item._id ? "" : item._id); setRescheduleAppointmentId(""); setRejectAppointmentId(""); setCancelReason(""); }}>Cancel visit</button></>}
                   {item.status === "completed" && <><button type="button" className="button button-outline button-small" onClick={() => openRecordForm(item._id, "note")}>Add clinical note</button><button type="button" className="button button-outline button-small" onClick={() => openRecordForm(item._id, "prescription")}>Write prescription</button><button type="button" className="button button-outline button-small" onClick={() => { setFollowUpAppointmentId(followUpAppointmentId === item._id ? "" : item._id); setFollowUpDate(""); setFollowUpSlot(""); }}>Schedule follow-up</button></>}
+                  {item.patient?._id && <button type="button" className="button button-primary button-small" onClick={() => setChartPatient({ patientId: item.patient._id, appointmentId: item._id })}>Patient Chart</button>}
                   <button type="button" className="button button-outline button-small" onClick={() => openAppointmentDetails(item._id)}>{detailsAppointmentId === item._id ? "Hide details" : "Appointment details"}</button>
                 </div>
                 {rejectAppointmentId === item._id && <form className="doctor-record-composer" onSubmit={rejectAppointment}>
@@ -1016,11 +1061,18 @@ function DoctorDashboard() {
           </section>
 
           <section className="doctor-card" id="doctor-patients">
-            <div className="doctor-section-heading"><div><span className="doctor-kicker">PATIENT RELATIONSHIPS</span><h2>My patients</h2><p>Patients from your recent appointment history.</p></div><span className="doctor-record-count">{patients.length} patients shown</span></div>
+            <div className="doctor-section-heading"><div><span className="doctor-kicker">PATIENT RELATIONSHIPS</span><h2>My patients</h2><p>Authorized patient charts, allergies, IoT vitals, and appointment history.</p></div><span className="doctor-record-count">{patients.length} patients shown</span></div>
             <label className="doctor-search-field">Search patients<input type="search" value={patientSearch} onChange={(event) => setPatientSearch(event.target.value)} placeholder="Name or phone number" /></label>
-            <div className="doctor-patient-grid">{patients.map(({ patient, visits, lastVisit }) => <article className="doctor-patient-card" key={patient._id}><span className="doctor-patient-avatar">{(patient.user?.name || "P").slice(0, 1).toUpperCase()}</span><div><strong>{patient.user?.name || "Patient"}</strong><span>{patient.phone || patient.user?.phone || "Phone not shared"}</span><small>{visits} recent visit{visits === 1 ? "" : "s"} · Last seen {formatDate(lastVisit)}</small></div><button type="button" className="doctor-clear-filter" onClick={() => { setPatientFilter(patient._id); setStatusFilter("all"); setDateFilter(""); document.getElementById("doctor-appointments")?.scrollIntoView({ behavior: "smooth" }); }}>View visits</button></article>)}</div>
+            <div className="doctor-patient-grid">{patients.map(({ patient, visits, lastVisit }) => <article className="doctor-patient-card" key={patient._id}><span className="doctor-patient-avatar">{(patient.user?.name || "P").slice(0, 1).toUpperCase()}</span><div><strong>{patient.user?.name || "Patient"}</strong><span>{patient.phone || patient.user?.phone || "Phone not shared"}</span><small>{visits} recent visit{visits === 1 ? "" : "s"} · Last seen {formatDate(lastVisit)}</small></div><div className="flex flex-wrap gap-2"><button type="button" className="button button-primary button-small" onClick={() => setChartPatient({ patientId: patient._id })}>Open Chart</button><button type="button" className="doctor-clear-filter" onClick={() => { setPatientFilter(patient._id); setStatusFilter("all"); setDateFilter(""); document.getElementById("doctor-appointments")?.scrollIntoView({ behavior: "smooth" }); }}>View visits</button></div></article>)}</div>
             {!patients.length && <p className="doctor-empty-state">{appointmentError ? "Patient activity is unavailable." : patientSearch ? "No patients match that search." : "Patient profiles will appear when appointments are booked."}</p>}
           </section>
+
+          <CallNursePanel
+            assignedPatients={assignedPatients}
+            prefillPatient={callNursePrefill}
+            nurseRequests={nurseRequests}
+            onRequestsChanged={loadCoordinationData}
+          />
 
           <section className="doctor-card" id="doctor-availability">
             <div className="doctor-section-heading"><div><span className="doctor-kicker">SCHEDULE MANAGEMENT</span><h2>Schedule & availability</h2><p>Publish appointment times by date. Booked days are protected from edits.</p></div></div>
@@ -1079,6 +1131,20 @@ function DoctorDashboard() {
           <small>This authenticated preview link expires shortly. Close this window when finished.</small>
         </div>
       </div>}
+      {chartPatient && (
+        <DoctorPatientChartModal
+          patientId={chartPatient.patientId}
+          appointmentId={chartPatient.appointmentId || null}
+          onClose={() => setChartPatient(null)}
+          onCallNurse={(info) => {
+            setCallNursePrefill(info);
+            setChartPatient(null);
+            window.setTimeout(() => {
+              document.getElementById("doctor-call-nurse")?.scrollIntoView({ behavior: "smooth" });
+            }, 80);
+          }}
+        />
+      )}
     </div>
   );
 }

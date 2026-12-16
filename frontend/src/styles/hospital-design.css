@@ -5310,7 +5310,7 @@ html:has(.admin-top-navbar)::-webkit-scrollbar-thumb {
 /* Main Dark Navy Footer */
 .footer-shell .footer.footer-modern {
   margin: 0;
-  padding: clamp(64px, 6vw, 76px) clamp(20px, 4vw, 44px) 22px;
+  padding: clamp(38px, 4.5vw, 50px) clamp(20px, 4vw, 44px) 22px;
   border: 0;
   border-radius: 24px;
   color: #cbd5e1;
@@ -5396,7 +5396,7 @@ html:has(.admin-top-navbar)::-webkit-scrollbar-thumb {
   margin-top: 2px;
 }
 
-.footer-shell .footer-socials a,
+.footer-shell .footer-socials a:not(.footer-social-connect-link),
 .footer-social-badge {
   display: grid;
   place-items: center;
@@ -5409,7 +5409,7 @@ html:has(.admin-top-navbar)::-webkit-scrollbar-thumb {
   transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.footer-shell .footer-socials a:hover {
+.footer-shell .footer-socials a:not(.footer-social-connect-link):hover {
   transform: translateY(-3px);
   border-color: #60a5fa;
   color: #ffffff;
@@ -5428,16 +5428,23 @@ html:has(.admin-top-navbar)::-webkit-scrollbar-thumb {
   gap: 8px;
 }
 
-.footer-shell .footer-social-connect-link {
-  width: fit-content;
+.footer-shell .footer-socials a.footer-social-connect-link {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: #93c5fd;
   font-size: 12.5px;
   font-weight: 600;
   transition: color 0.18s ease, transform 0.18s ease;
 }
 
-.footer-shell .footer-social-connect-link:hover {
+.footer-shell .footer-socials a.footer-social-connect-link:hover {
   color: #ffffff;
+  background: transparent;
   transform: translateX(2px);
 }
 
@@ -6109,7 +6116,7 @@ html:has(.admin-top-navbar)::-webkit-scrollbar-thumb {
   }
 
   .footer-shell .footer.footer-modern {
-    padding: 52px 20px 22px;
+    padding: 34px 20px 22px;
   }
 }
 
@@ -6165,7 +6172,7 @@ html:has(.admin-top-navbar)::-webkit-scrollbar-thumb {
   }
 
   .footer-shell .footer.footer-modern {
-    padding: 44px 16px 20px;
+    padding: 30px 16px 20px;
     border-radius: 18px;
   }
 
@@ -6193,5 +6200,1026 @@ html:has(.admin-top-navbar)::-webkit-scrollbar-thumb {
   .footer-newsletter-media {
     height: 168px;
   }
+}
+
+/* ==========================================================================
+   Hero Image Carousel & Doctor / Hospital Auto-Scroll Marquees
+   ========================================================================== */
+.hero-carousel {
+  touch-action: pan-y;
+}
+
+.hero-carousel-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.hero-carousel-slide {
+  position: absolute;
+  inset: 0;
+}
+
+.hero-carousel-slide .hero-team-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.hero-slide-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(15 41 74 / 6%) 0%, rgb(15 41 74 / 28%) 100%);
+  pointer-events: none;
+}
+
+.hero-slide-caption {
+  top: 20px;
+  left: 20px;
+  right: auto;
+  bottom: auto;
+  max-width: 248px;
+  z-index: 4;
+  border: 1px solid rgb(255 255 255 / 86%);
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(10px);
+}
+
+.hero-slider-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 82%);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 90%);
+  color: #0f294a;
+  box-shadow: 0 8px 20px rgb(15 41 74 / 14%);
+  backdrop-filter: blur(8px);
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.hero-slider-arrow.prev {
+  left: 12px;
+}
+
+.hero-slider-arrow.next {
+  right: 12px;
+}
+
+.hero-slider-arrow svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.hero-slider-arrow:not(:disabled):hover {
+  transform: translateY(-50%) scale(1.06);
+  border-color: #1677F2;
+  background: #1677F2;
+  color: #ffffff;
+}
+
+.hero-slider-arrow:not(:disabled):active {
+  transform: translateY(-50%) scale(0.96);
+}
+
+.hero-slider-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid rgb(255 255 255 / 82%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 86%);
+  box-shadow: 0 6px 18px rgb(15 41 74 / 12%);
+  backdrop-filter: blur(8px);
+}
+
+.hero-slider-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(15 41 74 / 24%);
+  transition: width 0.24s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease;
+}
+
+.hero-slider-dot:not(:disabled):hover {
+  transform: none;
+  background: rgb(22 119 242 / 58%);
+}
+
+.hero-slider-dot.active {
+  width: 22px;
+  background: #1677F2;
+}
+
+.auto-scroll-shell {
+  position: relative;
+}
+
+.auto-scroll-controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: -4px 0 10px;
+}
+
+.auto-scroll-arrow {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid #dbe4f0;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0f294a;
+  box-shadow: 0 4px 12px rgb(15 41 74 / 6%);
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.auto-scroll-arrow svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.auto-scroll-arrow:not(:disabled):hover {
+  border-color: #1677F2;
+  background: #1677F2;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.auto-scroll-viewport {
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  cursor: grab;
+  padding: 4px 2px 14px;
+  mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+}
+
+.auto-scroll-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.auto-scroll-viewport:active {
+  cursor: grabbing;
+}
+
+.auto-scroll-track {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  width: max-content;
+}
+
+.auto-scroll-item {
+  flex: 0 0 auto;
+  display: flex;
+}
+
+.doctor-marquee-card {
+  width: 284px;
+  flex: 0 0 284px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.doctor-marquee-card .doctor-card-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.doctor-marquee-card .doctor-card-foot {
+  margin-top: auto;
+  gap: 8px;
+}
+
+.doctor-marquee-card .doctor-card-foot span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hospital-marquee-card {
+  width: 308px;
+  flex: 0 0 308px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: #ffffff;
+  text-align: left;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.hospital-marquee-card:hover {
+  transform: translateY(-4px);
+  border-color: #93c5fd;
+  box-shadow: 0 18px 36px rgb(6 38 83 / 10%);
+}
+
+.hospital-marquee-media {
+  position: relative;
+  width: 100%;
+  height: 124px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #e7f0ff 0%, #dceaff 100%);
+}
+
+.hospital-marquee-media.is-center-tone {
+  display: grid;
+  place-items: center;
+}
+
+.hospital-marquee-media.tone-blue { background: linear-gradient(135deg, #e7f0ff 0%, #dbeafe 100%); }
+.hospital-marquee-media.tone-rose { background: linear-gradient(135deg, #fff1f5 0%, #ffe4ec 100%); }
+.hospital-marquee-media.tone-mint { background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%); }
+.hospital-marquee-media.tone-indigo { background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%); }
+.hospital-marquee-media.tone-teal { background: linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%); }
+.hospital-marquee-media.tone-amber { background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); }
+
+.hospital-center-emblem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.hospital-center-glyph {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border: 1px solid rgb(255 255 255 / 90%);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 92%);
+  color: #1677F2;
+  font-size: 24px;
+  box-shadow: 0 10px 24px rgb(15 41 74 / 10%);
+}
+
+.hospital-center-emblem i {
+  position: absolute;
+  width: 106px;
+  height: 106px;
+  border: 1px solid rgb(255 255 255 / 72%);
+  border-radius: 50%;
+}
+
+.hospital-center-emblem i:last-child {
+  width: 158px;
+  height: 158px;
+}
+
+.hospital-marquee-media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.35s ease;
+}
+
+.hospital-marquee-card:hover .hospital-marquee-media img {
+  transform: scale(1.04);
+}
+
+.hospital-marquee-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 48%, rgb(6 38 83 / 24%) 100%);
+  pointer-events: none;
+}
+
+.hospital-marquee-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 8px;
+  padding: 15px 16px 14px;
+}
+
+.hospital-marquee-header {
+  display: grid;
+  gap: 3px;
+}
+
+.hospital-marquee-header strong {
+  color: #0f294a;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.hospital-marquee-header small {
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.hospital-marquee-meta {
+  margin: 0;
+  color: #1677F2;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.hospital-marquee-summary {
+  margin: 0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.hospital-marquee-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 11px;
+  border-top: 1px solid #edf2f7;
+  color: #0f294a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hospital-marquee-card:hover .hospital-marquee-foot {
+  color: #1677F2;
+}
+
+.hospital-marquee-card:hover .card-arrow {
+  transform: translateX(3px);
+}
+
+@media (max-width: 760px) {
+  .public-app-shell .hero-visual.hero-carousel {
+    height: 260px;
+    min-height: 245px;
+  }
+
+  .hero-slide-caption {
+    top: 12px;
+    left: 12px;
+    padding: 8px 10px;
+    max-width: calc(100% - 24px);
+  }
+
+  .hero-slider-arrow {
+    top: 52%;
+    bottom: auto;
+    transform: translateY(-50%);
+    width: 44px;
+    height: 44px;
+  }
+
+  .hero-slider-arrow:not(:disabled):hover {
+    transform: translateY(-50%) scale(1.04);
+  }
+
+  .hero-slider-arrow:not(:disabled):active {
+    transform: translateY(-50%) scale(0.96);
+  }
+
+  .auto-scroll-arrow {
+    width: 44px;
+    height: 44px;
+  }
+
+  .auto-scroll-viewport {
+    mask-image: none;
+  }
+
+  .doctor-marquee-card {
+    width: 252px;
+    flex-basis: 252px;
+  }
+
+  .hospital-marquee-card {
+    width: 274px;
+    flex-basis: 274px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auto-scroll-viewport {
+    mask-image: none;
+    scroll-snap-type: x proximity;
+  }
+
+  .auto-scroll-item {
+    scroll-snap-align: start;
+  }
+
+  .hero-slider-arrow,
+  .hero-slider-dot,
+  .doctor-marquee-card,
+  .hospital-marquee-card,
+  .hospital-marquee-media img {
+    transition: none !important;
+  }
+}
+
+/* ==========================================================================
+   Full-Width Hero Image Slider (2.3s Auto-Roll)
+   ========================================================================== */
+.hero-panel:has(.hero-carousel-fullwidth) {
+  position: relative;
+  width: 100%;
+  min-height: 448px;
+}
+
+.public-app-shell .home-page .hero-panel:has(.hero-carousel-fullwidth) {
+  width: 100vw;
+  max-width: 100vw;
+  margin-left: calc(50% - 50vw);
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+}
+
+.public-app-shell .home-page .hero-panel:has(.hero-carousel-fullwidth) .hero-copy {
+  max-width: 1360px;
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: clamp(64px, 6vw, 96px) clamp(24px, 4vw, 48px);
+}
+
+.public-app-shell .home-page .hero-panel:has(.hero-carousel-fullwidth) .hero-copy > h1,
+.public-app-shell .home-page .hero-panel:has(.hero-carousel-fullwidth) .hero-copy > p,
+.public-app-shell .home-page .hero-panel:has(.hero-carousel-fullwidth) .hero-copy > .hero-search,
+.public-app-shell .home-page .hero-panel:has(.hero-carousel-fullwidth) .hero-copy > .hero-search-tabs,
+.public-app-shell .home-page .hero-panel:has(.hero-carousel-fullwidth) .hero-copy > .hero-proof {
+  max-width: 530px;
+}
+
+.hero-visual.hero-carousel.hero-carousel-fullwidth {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #e6effc;
+}
+
+.hero-carousel-fullwidth .hero-carousel-slide .hero-team-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: none;
+}
+
+.hero-full-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgb(241 246 255 / 96%) 0%,
+    rgb(241 246 255 / 92%) 38%,
+    rgb(241 246 255 / 60%) 58%,
+    rgb(6 38 83 / 18%) 82%,
+    rgb(6 38 83 / 28%) 100%
+  );
+}
+
+.hero-carousel-fullwidth .hero-slide-caption {
+  top: auto;
+  left: auto;
+  right: 22px;
+  bottom: 20px;
+  z-index: 6;
+}
+
+.hero-carousel-fullwidth .hero-slider-arrow {
+  z-index: 7;
+}
+
+.hero-carousel-fullwidth .hero-slider-arrow.prev {
+  left: 16px;
+}
+
+.hero-carousel-fullwidth .hero-slider-arrow.next {
+  right: 16px;
+}
+
+.hero-carousel-fullwidth .hero-slider-dots {
+  z-index: 7;
+  bottom: 18px;
+}
+
+@media (max-width: 760px) {
+  .public-app-shell .home-page .hero-panel:has(.hero-carousel-fullwidth) {
+    width: 100%;
+    max-width: 100%;
+    margin-left: 0;
+    border-radius: 20px;
+    border-left: 1px solid #e1ebf8;
+    border-right: 1px solid #e1ebf8;
+  }
+
+  .public-app-shell .home-page .hero-panel:has(.hero-carousel-fullwidth) .hero-copy {
+    padding: 26px 18px 22px;
+  }
+
+  .public-app-shell .hero-visual.hero-carousel.hero-carousel-fullwidth {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: 264px;
+    min-height: 245px;
+  }
+
+  .hero-carousel-fullwidth .hero-full-scrim {
+    background: linear-gradient(180deg, rgb(6 38 83 / 8%) 0%, rgb(6 38 83 / 28%) 100%);
+  }
+
+  .hero-carousel-fullwidth .hero-slide-caption {
+    top: 12px;
+    left: 12px;
+    right: auto;
+    bottom: auto;
+  }
+
+  .hero-carousel-fullwidth .hero-slider-arrow {
+    top: 54%;
+  }
+
+  .hero-carousel-fullwidth .hero-slider-arrow.prev {
+    left: 10px;
+  }
+
+  .hero-carousel-fullwidth .hero-slider-arrow.next {
+    right: 10px;
+  }
+}
+
+/* Prevent full-width 100vw hero bleed from introducing horizontal scrollbars */
+.public-app-shell,
+.public-app-shell .page-shell {
+  overflow-x: clip;
+}
+
+/* ==========================================================================
+   MediFlow Light / Dark Theme System (Clean Variable & Surface Overrides)
+   ========================================================================== */
+html.dark {
+  color: #e2e8f0;
+  background: #071226;
+  --ink: #f1f5f9;
+  --muted: #94a3b8;
+  --teal: #5896ff;
+  --teal-dark: #7db0ff;
+  --teal-pale: #122646;
+  --line: #1e3358;
+  --surface: #0f1d36;
+  --canvas: #071226;
+  --navy: #061022;
+  --shadow-card: 0 18px 40px rgb(0 0 0 / 42%);
+}
+
+html.dark body {
+  background: #071226;
+  color: #e2e8f0;
+}
+
+html.dark .public-navbar,
+html.dark .topbar,
+html.dark .sidebar:not(.sidebar-admin),
+html.dark .admin-top-navbar {
+  background: rgb(11 24 48 / 94%);
+  border-color: #1e3358;
+  color: #e2e8f0;
+}
+
+html.dark .public-brand span,
+html.dark .brand-name,
+html.dark .doctor-sidebar-brand strong,
+html.dark .patient-sidebar-brand strong,
+html.dark .section-heading h2,
+html.dark .page-intro h1,
+html.dark .hero-copy h1,
+html.dark .doctor-name-row strong,
+html.dark .hospital-marquee-card h3,
+html.dark .appointment-card strong,
+html.dark .staff-card h2,
+html.dark .doctor-profile-card h1,
+html.dark .booking-heading h2 {
+  color: #f1f5f9;
+}
+
+html.dark .public-nav-links a,
+html.dark .section-heading p,
+html.dark .hero-copy > p,
+html.dark .hero-proof p,
+html.dark .doctor-card-content > p,
+html.dark .doctor-card-foot,
+html.dark .side-link:not(.active) {
+  color: #a8bbd6;
+}
+
+html.dark .doctor-card,
+html.dark .department-card,
+html.dark .hospital-marquee-card,
+html.dark .doctor-profile-card,
+html.dark .booking-card,
+html.dark .appointment-card,
+html.dark .staff-card,
+html.dark .doctor-metric-card,
+html.dark .patient-stat-card,
+html.dark .hero-search,
+html.dark .directory-search,
+html.dark .select-wrap,
+html.dark .specialty-chip,
+html.dark .date-option,
+html.dark .time-slot,
+html.dark .sched-guided-selector,
+html.dark .auth-page {
+  background: #0f1d36;
+  border-color: #1e3358;
+  color: #e2e8f0;
+}
+
+html.dark .hero-search input,
+html.dark .directory-search input,
+html.dark .select-wrap select,
+html.dark .sched-guided-grid select,
+html.dark .booking-form input,
+html.dark .booking-form select,
+html.dark .booking-form textarea,
+html.dark .booking-reason-field textarea {
+  color: #f1f5f9;
+  background-color: #0b162a;
+  border-color: #253d68;
+}
+
+html.dark .hero-search-tabs {
+  background: #132544;
+  border-color: #233c66;
+}
+
+html.dark .hero-search-tabs button {
+  color: #9db4d4;
+}
+
+html.dark .hero-search-tabs button.active {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+html.dark .hero-panel {
+  background: linear-gradient(120deg, #0b1831, #0f2144 65%, #122854);
+  border-color: #1f3761;
+}
+
+html.dark .hero-full-scrim {
+  background: linear-gradient(
+    90deg,
+    rgb(8 18 38 / 95%) 0%,
+    rgb(8 18 38 / 88%) 40%,
+    rgb(8 18 38 / 55%) 62%,
+    rgb(6 22 50 / 28%) 100%
+  );
+}
+
+html.dark .hero-pill {
+  color: #93c5fd;
+}
+
+html.dark .button-outline {
+  background: #132544;
+  border-color: #294575;
+  color: #e2e8f0;
+}
+
+html.dark .public-signin {
+  color: #dbeafe;
+  border-color: #294575;
+  background: #122240;
+}
+
+html.dark .notification-popover {
+  background: #0f1d36;
+  border-color: #253d68;
+  color: #e2e8f0;
+}
+
+html.dark .notification-item {
+  background: #0f1d36;
+  border-color: #1e3358;
+}
+
+html.dark .notification-item.unread {
+  background: #152849;
+}
+
+/* ==========================================================================
+   Hospital SaaS Redesign: Typography, Button Alignment & Complete Dark Mode
+   ========================================================================== */
+:root {
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+.hero-copy h1,
+.page-intro h1,
+.patient-page-heading h1,
+.patient-welcome-copy h1 {
+  font-family: var(--font-sans);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Unified Button Alignment Contract */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.button:not(:disabled):hover {
+  transform: none;
+}
+
+.button-small {
+  min-height: 36px;
+}
+
+@media (max-width: 760px) {
+  .button {
+    min-height: 44px;
+  }
+}
+
+/* Clean Architectural Hero Kicker & Caption */
+.hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+  margin-bottom: 14px;
+}
+
+html.dark .hero-kicker {
+  color: #60a5fa;
+}
+
+.hero-carousel-fullwidth .hero-slide-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgb(203 213 225 / 80%);
+  box-shadow: 0 12px 28px rgb(15 23 42 / 12%);
+  max-width: min(320px, calc(100% - 32px));
+}
+
+.hero-carousel-fullwidth .hero-slide-caption .rating-star {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #eff6ff;
+  color: #1d4ed8;
+  flex-shrink: 0;
+}
+
+.hero-carousel-fullwidth .hero-slide-caption strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.hero-carousel-fullwidth .hero-slide-caption small {
+  display: block;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.3;
+  margin-top: 2px;
+}
+
+html.dark .hero-carousel-fullwidth .hero-slide-caption {
+  background: rgb(15 23 42 / 88%);
+  border-color: rgb(51 65 85 / 85%);
+  box-shadow: 0 14px 32px rgb(0 0 0 / 45%);
+}
+
+html.dark .hero-carousel-fullwidth .hero-slide-caption .rating-star {
+  background: rgb(37 99 235 / 24%);
+  color: #93c5fd;
+}
+
+html.dark .hero-carousel-fullwidth .hero-slide-caption strong {
+  color: #f8fafc;
+}
+
+html.dark .hero-carousel-fullwidth .hero-slide-caption small {
+  color: #cbd5e1;
+}
+
+/* Hero Search Responsive Polish */
+.home-page .hero-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 14px;
+}
+
+.home-page .hero-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+}
+
+@media (max-width: 520px) {
+  .home-page .hero-search {
+    flex-wrap: wrap;
+    padding: 10px;
+  }
+
+  .home-page .hero-search input {
+    width: calc(100% - 34px);
+    padding: 8px 4px;
+  }
+
+  .home-page .hero-search .button {
+    width: 100%;
+  }
+}
+
+/* Comprehensive Dark Mode Surfaces for Patient, Booking & Appointment Pages */
+html.dark .patient-dashboard,
+html.dark .patient-payments-page,
+html.dark .appointments-page,
+html.dark .appointment-booking-page {
+  color: #e2e8f0;
+}
+
+html.dark .patient-panel,
+html.dark .patient-metric,
+html.dark .patient-quick-actions a,
+html.dark .patient-record-preview,
+html.dark .patient-hospital-row,
+html.dark .patient-empty-state,
+html.dark .empty-state,
+html.dark .appointment-summary,
+html.dark .booking-confirmation-slip,
+html.dark .patient-payment-summary,
+html.dark .patient-payment-card,
+html.dark .guest-booking-panel,
+html.dark .public-mobile-menu,
+html.dark .home-feature-card,
+html.dark .home-quick-actions a {
+  background: #0f1d36;
+  border-color: #1e3358;
+  color: #e2e8f0;
+}
+
+html.dark .patient-panel-heading h2,
+html.dark .patient-page-heading h1,
+html.dark .patient-metric strong,
+html.dark .patient-next-doctor strong,
+html.dark .patient-quick-actions strong,
+html.dark .patient-record-preview strong,
+html.dark .patient-hospital-row strong,
+html.dark .home-feature-card strong,
+html.dark .home-quick-actions strong,
+html.dark .department-card strong,
+html.dark .doctor-experience strong,
+html.dark .booking-card h2,
+html.dark .booking-heading h2,
+html.dark .appointment-summary strong,
+html.dark .patient-payment-amount,
+html.dark .patient-payment-detail strong,
+html.dark .patient-payment-summary strong {
+  color: #f8fafc;
+}
+
+html.dark .patient-page-heading p,
+html.dark .patient-panel-heading span,
+html.dark .patient-metric small,
+html.dark .patient-next-visit-main p,
+html.dark .patient-next-doctor span,
+html.dark .patient-quick-actions small,
+html.dark .patient-record-preview small,
+html.dark .patient-hospital-row small,
+html.dark .home-feature-card small,
+html.dark .home-quick-actions small,
+html.dark .patient-payment-detail span,
+html.dark .patient-payment-detail small,
+html.dark .appointment-meta,
+html.dark .booking-section-head p,
+html.dark .patient-privacy-note,
+html.dark .muted-copy {
+  color: #94a3b8;
+}
+
+html.dark .patient-safety-note {
+  background: rgb(239 68 68 / 12%);
+  border-color: rgb(239 68 68 / 32%);
+  color: #fecaca;
+}
+
+html.dark .patient-filter-select select,
+html.dark .appointment-filters select,
+html.dark .appointment-filters input,
+html.dark .guest-booking-panel input,
+html.dark .guest-booking-panel select,
+html.dark .guest-booking-panel textarea {
+  background: #0b162a;
+  border-color: #253d68;
+  color: #f1f5f9;
+}
+
+html.dark .date-option.active,
+html.dark .time-slot.active {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+html.dark .date-option span,
+html.dark .date-option strong,
+html.dark .time-slot {
+  color: #e2e8f0;
+}
+
+html.dark .subtle-button {
+  background: #132544;
+  border-color: #294575;
+  color: #e2e8f0;
+}
+
+html.dark .subtle-button:hover {
+  background: #1b3259;
+  color: #ffffff;
+}
+
+html.dark .site-footer {
+  background: #060f20;
+  border-top: 1px solid #1e3358;
 }
 

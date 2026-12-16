@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../contexts/AppContext";
 import LogoMark from "./LogoMark";
+import ThemeToggleButton from "./ThemeToggleButton";
 
 const iconPaths = {
   home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v12h14V9M9 21v-7h6v7" /></>,
@@ -45,6 +46,7 @@ const platformAdminNavigationGroups = [
     { to: "/admin/schedules", label: "Doctor schedules", icon: "calendar" },
     { to: "/admin/queue", label: "Live queues", icon: "calendar" },
     { to: "/admin/beds", label: "Bed management", icon: "beds" },
+    { to: "/iot-monitoring", label: "Live IoT vitals", icon: "analytics" },
     { to: "/admin/rooms", label: "Room management", icon: "hospital" },
     { to: "/admin/admissions", label: "Admissions", icon: "records" },
     { to: "/admin/emergency", label: "Emergency requests", icon: "emergency", emergency: true },
@@ -73,6 +75,7 @@ const hospitalAdminNavigationGroups = [
     { to: "/admin/appointments", label: "Appointments", icon: "appointments" },
     { to: "/admin/queue", label: "Live queue", icon: "calendar" },
     { to: "/admin/beds", label: "Beds", icon: "beds" },
+    { to: "/iot-monitoring", label: "Live IoT vitals", icon: "analytics" },
     { to: "/admin/rooms", label: "Rooms", icon: "hospital" },
     { to: "/admin/admissions", label: "Admission requests", icon: "records" },
     { to: "/admin/payments", label: "Payments", icon: "payments" },
@@ -138,8 +141,22 @@ const patientSidebarLinks = [
 
 const doctorNavigationGroups = [
   { label: "Your workspace", links: [doctorSidebarLinks[0], doctorSidebarLinks[1], doctorSidebarLinks[2], doctorSidebarLinks[3]] },
+  { label: "MediFlow AI & IoT", links: [
+    { to: "/doctor/ai-copilot", label: "AI Copilot & Voice", icon: "assistant" },
+    { to: "/iot-monitoring", label: "Live IoT Vitals", icon: "analytics" },
+  ] },
   { label: "Clinical tools", links: [doctorSidebarLinks[4], doctorSidebarLinks[5], doctorSidebarLinks[6]] },
   { label: "Practice", links: [doctorSidebarLinks[7], doctorSidebarLinks[8], doctorSidebarLinks[9], doctorSidebarLinks[10], doctorSidebarLinks[11]] },
+];
+
+const nurseSidebarLinks = [
+  { to: "/nurse/dashboard", label: "Nurse Dashboard", mobileLabel: "Dashboard", icon: "dashboard", end: true },
+  { to: "/nurse/appointments", label: "Appointments", mobileLabel: "Appointments", icon: "appointments" },
+  { to: "/nurse/admissions", label: "Admission Requests", mobileLabel: "Admissions", icon: "records" },
+  { to: "/nurse/beds", label: "Bed Availability", mobileLabel: "Beds", icon: "beds" },
+  { to: "/iot-monitoring", label: "Live IoT Vitals", mobileLabel: "Vitals", icon: "analytics" },
+  { to: "/nurse/emergency", label: "Emergency Queue", mobileLabel: "Emergency", icon: "emergency", emergency: true },
+  { to: "/profile", label: "My Profile", mobileLabel: "Profile", icon: "profile" },
 ];
 
 const patientNavigationGroups = [
@@ -220,6 +237,7 @@ export default function Navbar({
   const [doctorMenuOpen, setDoctorMenuOpen] = useState(false);
   const [adminSearch, setAdminSearch] = useState("");
   const isReceptionist = user?.role === "receptionist";
+  const isNurse = user?.role === "nurse";
   const isAdmin = ["staff_admin", "admin", "super_admin", "hospital_admin"].includes(user?.role);
   const isHospitalAdmin = user?.role === "hospital_admin";
   const adminNavigationGroups = isHospitalAdmin ? hospitalAdminNavigationGroups : platformAdminNavigationGroups;
@@ -229,6 +247,8 @@ export default function Navbar({
   const isPatient = user?.role === "patient";
   const portal = isReceptionist
     ? { variant: "admin", label: "Reception desk" }
+    : isNurse
+      ? { variant: "doctor", label: "Nurse station" }
     : isAdmin
       ? { variant: "admin", label: isHospitalAdmin ? "Hospital admin" : "Super Admin" }
     : isDoctor
@@ -243,6 +263,8 @@ export default function Navbar({
   const calendarLink = { to: "/calendar", label: "Calendar", icon: "calendar" };
   const dashboardLink = isReceptionist
     ? { to: "/reception", label: "Reception desk", mobileLabel: "Dashboard", icon: "dashboard", end: true }
+    : isNurse
+      ? { to: "/nurse/dashboard", label: "Nurse station", mobileLabel: "Dashboard", icon: "dashboard", end: true }
     : isAdmin
       ? { to: isHospitalAdmin ? "/hospital-admin/dashboard" : "/admin/dashboard", label: isHospitalAdmin ? "Hospital dashboard" : "Platform dashboard", mobileLabel: "Dashboard", icon: "dashboard" }
     : isDoctor
@@ -269,6 +291,8 @@ export default function Navbar({
 
   const primaryLinks = isReceptionist
     ? receptionistSidebarLinks
+    : isNurse
+      ? nurseSidebarLinks
     : isAdmin
       ? [dashboardLink, doctorLink]
     : isDoctor
@@ -278,6 +302,8 @@ export default function Navbar({
         : [homeLink, doctorLink];
   const mobileLinks = isReceptionist
     ? [...receptionistSidebarLinks.filter((item) => item.to !== "/beds"), profileLink]
+    : isNurse
+      ? [nurseSidebarLinks[0], nurseSidebarLinks[3], nurseSidebarLinks[4], nurseSidebarLinks[5]]
     : isAdmin
       ? [dashboardLink, doctorLink, emergencyLink, profileLink]
     : isDoctor
@@ -287,6 +313,8 @@ export default function Navbar({
         : [homeLink, doctorLink, emergencyLink, loginLink];
   const moreLinks = isReceptionist
     ? [bedManagementLink, emergencyLink, aboutLink, contactLink]
+    : isNurse
+      ? [nurseSidebarLinks[1], nurseSidebarLinks[2], nurseSidebarLinks[6], aboutLink, contactLink]
     : isPatient
     ? patientSidebarLinks.filter((item) => !mobileLinks.some((mobileItem) => mobileItem.to === item.to))
     : isDoctor
@@ -325,45 +353,129 @@ export default function Navbar({
 
   if (!user) {
     return (
-      <header className="public-navbar">
-        <div className="public-navbar-inner">
-          <Link className="public-brand" to="/" aria-label="MediBook Care home">
-            <LogoMark className="public-brand-mark" />
-            <span>medibook<small>care</small></span>
+      <header className="sticky top-0 z-50 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          <Link className="flex shrink-0 items-center gap-2.5 text-slate-900 dark:text-white" to="/" aria-label="MediBook Care home">
+            <LogoMark className="h-9 w-9 shrink-0" />
+            <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+              <span className="font-['Plus_Jakarta_Sans',sans-serif] text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+                MediBook
+              </span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                Care
+              </span>
+            </div>
           </Link>
-          <nav className="public-nav-links" aria-label="Main navigation">
-            <NavLink to="/" end>Home</NavLink>
-            <NavLink to="/about">About</NavLink>
-            <NavLink to="/doctors">Doctors</NavLink>
-            <NavLink to="/hospitals">Hospitals</NavLink>
-            <NavLink to="/contact">Contact</NavLink>
-            <NavLink className="public-emergency-link" to="/emergency">Emergency</NavLink>
+
+          <nav className="hidden items-center gap-1 lg:flex" aria-label="Main navigation">
+            {[
+              { to: "/", label: "Home", end: true },
+              { to: "/doctors", label: "Doctors" },
+              { to: "/hospitals", label: "Hospitals" },
+              { to: "/iot-monitoring", label: "Live IoT" },
+              { to: "/guest-booking", label: "Guest Pass" },
+            ].map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) => `whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  isActive
+                    ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                    : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
+                }`}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+            <NavLink
+              to="/emergency"
+              className={({ isActive }) => `whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
+                isActive
+                  ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                  : "text-rose-600 hover:bg-rose-50/80 dark:text-rose-400 dark:hover:bg-rose-950/40"
+              }`}
+            >
+              Emergency
+            </NavLink>
           </nav>
-          <div className="public-nav-actions">
-            <Link className="public-signin" to="/login">Sign in</Link>
-            <Link className="button button-primary public-book-link" to="/appointment">Book appointment</Link>
+
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+            <ThemeToggleButton />
+            <Link
+              className="hidden h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 sm:inline-flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800"
+              to="/login"
+            >
+              Sign in
+            </Link>
+            <Link
+              className="hidden h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700 sm:inline-flex"
+              to="/appointment"
+            >
+              Book appointment
+            </Link>
             <button
               ref={adminSidebarToggleRef}
               type="button"
-              className="public-menu-toggle"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 lg:hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               aria-label={moreOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={moreOpen}
               aria-controls="public-mobile-menu"
               onClick={() => setMoreOpen((open) => !open)}
             >
-              <NavigationIcon name={moreOpen ? "close" : "menu"} />
+              <NavigationIcon name={moreOpen ? "close" : "menu"} className="h-5 w-5" />
             </button>
           </div>
         </div>
-        <nav className={`public-mobile-menu${moreOpen ? " open" : ""}`} id="public-mobile-menu" aria-label="Mobile navigation" hidden={!moreOpen}>
-          <NavLink to="/" end>Home</NavLink>
-          <NavLink to="/about">About</NavLink>
-          <NavLink to="/doctors">Doctors</NavLink>
-          <NavLink to="/hospitals">Hospitals</NavLink>
-          <NavLink to="/contact">Contact</NavLink>
-          <NavLink className="public-emergency-link" to="/emergency">Emergency assistance</NavLink>
-          <Link to="/login">Sign in</Link>
-          <Link className="button button-primary" to="/appointment">Book appointment <span aria-hidden="true">→</span></Link>
+
+        <nav
+          className={`${moreOpen ? "grid" : "hidden"} gap-1 border-t border-slate-200 bg-white px-4 py-3 lg:hidden dark:border-slate-800 dark:bg-slate-950`}
+          id="public-mobile-menu"
+          aria-label="Mobile navigation"
+          hidden={!moreOpen}
+        >
+          {[
+            { to: "/", label: "Home", end: true },
+            { to: "/doctors", label: "Find Doctors" },
+            { to: "/hospitals", label: "Partner Hospitals" },
+            { to: "/iot-monitoring", label: "Live IoT Monitoring" },
+            { to: "/guest-booking", label: "Guest OTP & QR Pass" },
+            { to: "/about", label: "About Us" },
+            { to: "/contact", label: "Contact Support" },
+          ].map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) => `flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium ${
+                isActive
+                  ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                  : "text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-900"
+              }`}
+            >
+              {item.label}
+            </NavLink>
+          ))}
+          <NavLink
+            className="flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+            to="/emergency"
+          >
+            Emergency Assistance
+          </NavLink>
+          <div className="mt-2 grid grid-cols-2 gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <Link
+              to="/login"
+              className="flex min-h-[44px] items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              Sign in
+            </Link>
+            <Link
+              className="flex min-h-[44px] items-center justify-center rounded-lg bg-blue-600 px-3 text-sm font-semibold text-white"
+              to="/appointment"
+            >
+              Book visit
+            </Link>
+          </div>
         </nav>
       </header>
     );
@@ -428,7 +540,10 @@ export default function Navbar({
           </label>
           <button type="submit" aria-label="Search"><NavigationIcon name="nearby" /></button>
         </form>
-        <button type="button" className="admin-top-signout" onClick={logout}>Sign out</button>
+        <div className="flex items-center gap-2">
+          <ThemeToggleButton />
+          <button type="button" className="admin-top-signout" onClick={logout}>Sign out</button>
+        </div>
       </header>}
       {isAdmin && adminSidebarOpen && <button
         type="button"
@@ -459,6 +574,24 @@ export default function Navbar({
               <span className="sidebar-label">RECEPTION MENU</span>
               <div className="side-links">
                 {receptionistSidebarLinks.map((item) => <NavigationLink key={item.to} item={item} onNavigate={onCloseResponsiveSidebar} />)}
+              </div>
+            </nav>
+          </>
+        ) : isNurse ? (
+          <>
+            <div className="doctor-sidebar-header">
+              <Link to="/nurse/dashboard" className="doctor-sidebar-brand" aria-label="MediBook nurse station">
+                <LogoMark className="doctor-sidebar-logo" variant="doctor" />
+                <span><strong>MediBook</strong><small>Nurse station</small></span>
+              </Link>
+              <span className="doctor-sidebar-status"><i />On duty</span>
+            </div>
+            <nav className="sidebar-navigation doctor-sidebar-navigation" aria-label="Nurse navigation">
+              <div className="sidebar-section">
+                <span className="sidebar-label">WARD &amp; CARE</span>
+                <div className="side-links">
+                  {nurseSidebarLinks.map((item) => <NavigationLink key={item.to} item={item} onNavigate={onCloseResponsiveSidebar} />)}
+                </div>
               </div>
             </nav>
           </>

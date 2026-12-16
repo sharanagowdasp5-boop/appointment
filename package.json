@@ -12,5 +12,12 @@
     "build:frontend": "npm run build --workspace=frontend",
     "start": "npm run start --workspace=backend",
     "lint": "npm run lint --workspace=frontend"
+  },
+  "dependencies": {
+    "@google/genai": "^3.10.0",
+    "chart.js": "^4.6.3",
+    "lucide-react": "^1.93.0",
+    "mqtt": "^5.18.0",
+    "react-chartjs-2": "^6.0.0"
   }
 }

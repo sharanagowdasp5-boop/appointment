@@ -1,12 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { m as motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { directionsUrl } from "../services/geo";
 import LogoMark from "./LogoMark";
-import hospitalBuildingImage from "../assets/medibook_hospital_building.jpg";
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const SOCIAL_META = [
   { key: "facebook", label: "Facebook" },
@@ -101,14 +97,7 @@ function extractApiError(error) {
 
 export default function Footer({ compact = false }) {
   const [hospitals, setHospitals] = useState([]);
-  const [email, setEmail] = useState("");
-  const [consent, setConsent] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [unsubscribing, setUnsubscribing] = useState(false);
-  const [message, setMessage] = useState("");
-  const [messageType, setMessageType] = useState("");
   const [contactError, setContactError] = useState("");
-  const [imageError, setImageError] = useState(false);
 
   const verifiedHospitals = useMemo(
     () => hospitals.filter((hospital) => hospital.contactDetailsVerified),
@@ -162,46 +151,6 @@ export default function Footer({ compact = false }) {
     return () => { active = false; };
   }, [compact]);
 
-  const subscribe = async (event) => {
-    event.preventDefault();
-    if (submitting) return;
-
-    const trimmedEmail = email.trim().toLowerCase();
-    if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      setMessage("Please enter a valid email address.");
-      setMessageType("error");
-      return;
-    }
-
-    if (!unsubscribing && !consent) {
-      setMessage("Please confirm that you agree to receive MediBook updates.");
-      setMessageType("error");
-      return;
-    }
-
-    setSubmitting(true);
-    setMessage("");
-    setMessageType("");
-    try {
-      const path = unsubscribing ? "/newsletter/unsubscribe" : "/newsletter";
-      const payload = unsubscribing ? { email: trimmedEmail } : { email: trimmedEmail, consent: true };
-      const result = await api(path, { method: "POST", body: JSON.stringify(payload) });
-      setMessage(
-        unsubscribing
-          ? (result?.message || "If that address was subscribed, it has been removed.")
-          : (result?.message || "Thank you for subscribing! Your MediBook newsletter subscription is active."),
-      );
-      setMessageType("success");
-      setEmail("");
-      setConsent(false);
-    } catch (error) {
-      setMessage(extractApiError(error));
-      setMessageType("error");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
   if (compact) {
@@ -225,99 +174,6 @@ export default function Footer({ compact = false }) {
 
   return (
     <div className="footer-shell">
-      <motion.section
-        className="footer-newsletter-banner"
-        aria-labelledby="footer-newsletter-heading"
-        initial={{ y: 10 }}
-        animate={{ y: 0 }}
-        transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <div className="footer-newsletter-card">
-          <div className="footer-newsletter-content">
-            <div className="footer-newsletter-brand">
-              <LogoMark className="footer-newsletter-logo" />
-              <span>MediBook</span>
-            </div>
-            <h2 id="footer-newsletter-heading">Stay Updated with MediBook</h2>
-            <p className="footer-newsletter-lead">
-              Get the latest health tips, hospital updates and new features.
-            </p>
-            <form className="footer-newsletter-form" onSubmit={subscribe} noValidate>
-              <label className="visually-hidden" htmlFor="footer-newsletter-email">Email address</label>
-              <div className="footer-subscribe-row">
-                <input
-                  id="footer-newsletter-email"
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="Enter your email address"
-                  maxLength={254}
-                  disabled={submitting}
-                  required
-                />
-                <button type="submit" disabled={submitting}>
-                  {submitting ? (unsubscribing ? "Updating…" : "Subscribing…") : (unsubscribing ? "Unsubscribe" : "Subscribe")}
-                </button>
-              </div>
-              <div className="footer-newsletter-controls">
-                {!unsubscribing && (
-                  <label className="footer-consent">
-                    <input
-                      type="checkbox"
-                      checked={consent}
-                      onChange={(event) => setConsent(event.target.checked)}
-                      disabled={submitting}
-                      required
-                    />
-                    <span>I agree to receive MediBook health updates and hospital news.</span>
-                  </label>
-                )}
-                <button
-                  type="button"
-                  className="footer-mode-toggle"
-                  onClick={() => {
-                    setUnsubscribing((current) => !current);
-                    setMessage("");
-                    setMessageType("");
-                  }}
-                >
-                  {unsubscribing ? "Subscribe to updates instead" : "Unsubscribe from updates"}
-                </button>
-              </div>
-              {message && (
-                <p
-                  className={`footer-form-message ${messageType}`}
-                  role={messageType === "error" ? "alert" : "status"}
-                  aria-live="polite"
-                >
-                  {message}
-                </p>
-              )}
-            </form>
-          </div>
-          <div className="footer-newsletter-media">
-            {!imageError ? (
-              <img
-                src={hospitalBuildingImage}
-                alt="Modern MediBook healthcare campus exterior"
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                onError={() => setImageError(true)}
-              />
-            ) : (
-              <div className="footer-newsletter-media-fallback" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                  <path d="M3 21h18M5 21V5l7-3v19M12 8h7v13M8 7h1M8 11h1M8 15h1M15 12h1M15 16h1" />
-                </svg>
-                <span>Connected Hospital Network</span>
-              </div>
-            )}
-          </div>
-        </div>
-      </motion.section>
-
       <footer className="footer footer-modern">
         <div className="footer-inner-wrap">
           <div className="footer-main-grid">

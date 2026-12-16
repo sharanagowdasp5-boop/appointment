@@ -5,6 +5,7 @@ import Footer from "../Components/Footer";
 import LogoMark from "../Components/LogoMark";
 import Navbar from "../Components/Navbar";
 import NotificationBell from "../Components/NotificationBell";
+import ThemeToggleButton from "../Components/ThemeToggleButton";
 import { useApp } from "../contexts/AppContext";
 import { isAdminRole, isPlatformAdminRole } from "../services/roleRouting";
 import AppRoutes from "../routes/AppRoutes";
@@ -73,13 +74,14 @@ export default function AppLayout() {
 
   const isAuthPage = location.pathname === "/login";
   const isDoctorDashboard = user?.role === "doctor" && location.pathname === "/dashboard";
-  const compactFooter = isAuthPage || (Boolean(user) && ["/admin", "/admin/dashboard", "/hospital-admin/dashboard", "/admin/hospitals", "/beds", "/reception", "/dashboard", "/patient", "/my-appointment", "/calendar", "/profile", "/medical-records", "/prescriptions", "/payments", "/notifications", "/assistant"].includes(location.pathname));
-  const portalVariant = !user ? "brand" : isAdmin || isReceptionist ? "admin" : user.role === "doctor" ? "doctor" : "patient";
-  const portalLabel = !user ? "YOUR HEALTH, IN GOOD HANDS" : isReceptionist ? "RECEPTION DESK" : isAdmin ? (isPlatformAdmin ? "SUPER ADMIN" : "HOSPITAL ADMIN") : user.role === "doctor" ? "DOCTOR PORTAL" : "PATIENT PORTAL";
+  const isNurse = user?.role === "nurse";
+  const compactFooter = isAuthPage || (Boolean(user) && ["/admin", "/admin/dashboard", "/hospital-admin/dashboard", "/admin/hospitals", "/beds", "/reception", "/dashboard", "/patient", "/nurse/dashboard", "/my-appointment", "/calendar", "/profile", "/medical-records", "/prescriptions", "/payments", "/notifications", "/assistant", "/iot-monitoring", "/doctor/ai-copilot"].includes(location.pathname));
+  const portalVariant = !user ? "brand" : isAdmin || isReceptionist ? "admin" : isDoctor || isNurse ? "doctor" : "patient";
+  const portalLabel = !user ? "YOUR HEALTH, IN GOOD HANDS" : isReceptionist ? "RECEPTION DESK" : isNurse ? "NURSE STATION" : isAdmin ? (isPlatformAdmin ? "SUPER ADMIN" : "HOSPITAL ADMIN") : isDoctor ? "DOCTOR PORTAL" : "PATIENT PORTAL";
   const portalMessage = user ? `Welcome back, ${user.name || "there"}.` : "Care that fits your life.";
 
   return (
-    <div className={`app-shell${!user ? " public-app-shell" : ""}${user?.role === "patient" ? " patient-app-shell" : ""}${isReceptionist ? " receptionist-app-shell" : ""}${isAuthPage ? " auth-app-shell" : ""}${isDoctorDashboard ? " doctor-dashboard-app" : ""}`}>
+    <div className={`app-shell${!user ? " public-app-shell" : ""}${user?.role === "patient" ? " patient-app-shell" : ""}${isReceptionist ? " receptionist-app-shell" : ""}${isNurse ? " nurse-app-shell" : ""}${isAuthPage ? " auth-app-shell" : ""}${isDoctorDashboard ? " doctor-dashboard-app" : ""}`}>
       {!isAuthPage && <Navbar
         adminSidebarOpen={adminSidebarOpen}
         adminSidebarToggleRef={adminSidebarToggleRef}
@@ -90,18 +92,18 @@ export default function AppLayout() {
       />}
       <div className={`page-shell${isAuthPage ? " auth-shell" : ""}${isDoctorDashboard ? " doctor-dashboard-shell" : ""}`}>
         {user && !isAuthPage && !isDoctorDashboard && <header className={`topbar${isAdmin ? " admin-topbar" : ""}`}>
-          <div className="topbar-copy">
-            <LogoMark className="topbar-brand-mark" variant={portalVariant} />
-            <div className="topbar-copy-text">
+          <div className="topbar-copy min-w-0">
+            <LogoMark className="topbar-brand-mark shrink-0" variant={portalVariant} />
+            <div className="topbar-copy-text min-w-0">
               <span className="eyebrow">{portalLabel}</span>
-              <p>{portalMessage}</p>
+              <p className="truncate">{portalMessage}</p>
             </div>
           </div>
-          <div className="topbar-actions">
+          <div className="topbar-actions flex shrink-0 items-center gap-2.5 sm:gap-3">
             {!isAdmin && !isDoctorDashboard && <button
               ref={responsiveSidebarToggleRef}
               type="button"
-              className="responsive-sidebar-toggle"
+              className="responsive-sidebar-toggle min-h-[40px] min-w-[40px]"
               aria-label={responsiveSidebarOpen ? "Close navigation" : "Open navigation"}
               aria-controls="portal-sidebar"
               aria-expanded={responsiveSidebarOpen}
@@ -111,18 +113,18 @@ export default function AppLayout() {
                 {responsiveSidebarOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 6h16M4 12h16M4 18h16" />}
               </svg>
             </button>}
-            <Link className="topbar-search button button-outline button-small" to="/doctors" aria-label="Search doctors">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <Link className="hidden h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-600 md:inline-flex dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500" to="/doctors" aria-label="Search doctors">
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <circle cx="10.8" cy="10.8" r="6.8" />
                 <path d="m16 16 4.5 4.5" />
               </svg>
               <span>Search doctors</span>
             </Link>
-            <span className="secure-label"><span /> {isReceptionist ? "Secure reception portal" : isAdmin ? (isPlatformAdmin ? "Secure platform access" : "Secure hospital access") : user?.role === "doctor" ? "Secure doctor portal" : "Secure patient portal"}</span>
+            <ThemeToggleButton />
             {user ? (
               <>
                 <NotificationBell user={user} />
-                <button className="avatar-button" onClick={() => navigate("/profile")} aria-label="Edit your profile">
+                <button className="avatar-button shrink-0" onClick={() => navigate("/profile")} aria-label="Edit your profile">
                   {(user.name || "P").slice(0, 1).toUpperCase()}
                 </button>
               </>

@@ -16,9 +16,8 @@ export default function About() {
         {pillars.map(([title, copy], index) => (
           <motion.div
             key={title}
-            initial={{ opacity: 0, y: 14 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: "some" }}
+            initial={{ opacity: 0.92, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: index * 0.07, ease: [0.16, 1, 0.3, 1] }}
             whileHover={{ y: -3 }}
           >

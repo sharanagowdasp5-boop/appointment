@@ -53,8 +53,12 @@ function makeRequestError(error, responseMessage) {
 }
 
 client.interceptors.request.use((config) => {
-  const token = localStorage.getItem("medibook-token");
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  try {
+    const token = localStorage.getItem("medibook-token");
+    if (token) config.headers.Authorization = `Bearer ${token}`;
+  } catch {
+    // Ignore storage access restrictions in embedded previews
+  }
   return config;
 });
 

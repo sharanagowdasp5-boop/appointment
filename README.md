@@ -238,3 +238,23 @@ Use HTTPS, strong unique secrets, production payment keys only on the backend, r
 Notifications are currently in-app; email/SMS delivery requires a provider. The 30-day forecast is a historical average, not a clinical prediction. Healthcare operators remain responsible for applicable privacy, retention, access-control, and regulatory requirements.
 
 The public footer and Contact page show hospital contact and social details only after an administrator marks them verified in the dashboard. Newsletter opt-ins are stored in MongoDB with consent timestamps and can be removed from the signup form; this deployment does not send newsletter emails until a delivery provider is configured. The FAQ, terms, privacy, and cookie pages provide product information and should be reviewed and customized by the hospital operator before production.
+
+## MediFlow AI & IoT Smart Hospital Extension
+
+MediBook Care has been extended with the **MediFlow AI** smart hospital suite while keeping all existing appointment, registration, clinical record, and hospital admin workflows intact:
+
+- **IoT Live Patient & Smart Bed Monitoring (`/iot-monitoring`, `/api/iot/*`)**:
+  - Real-time MAX30102 (Heart Rate & SpO2), DS18B20 (Temperature), and AD8232 (ECG waveform) telemetry via MQTT (`iot/esp32_mediflow/esp32_mediflow.ino` + `iot/mosquitto/mosquitto.conf`) and Socket.IO (`Chart.js` live charts).
+  - Clearly tags telemetry as `esp32_mqtt` vs `simulated` and includes configurable clinician alert thresholds, connectivity watchdog alerts, and staff acknowledge/resolve workflows. Prototype hardware sensors are explicitly marked non-medical-grade.
+  - Smart bed occupancy grid synced with `/api/iot/beds/:bedNumber` and hospital dashboards.
+- **AI Doctor Copilot & Ambient Consultation (`/doctor/ai-copilot`, `/api/clinical-ai/*`)**:
+  - Mandatory informed patient consent before ambient capture/drafting, pause/stop controls, encrypted transcript storage, configurable retention + immediate purge (`/purge-audio`), and explicit physician review/approval before finalizing notes and prescriptions.
+  - Hands-free Voice Assistant (`Show next patient`, `Open patient history`, `Show today's appointments`, `Display previous prescriptions`, `Save consultation draft`).
+  - AI Patient History Summary with clinician verification, plus AI Lab Report Assistant (`PDF` / `JPEG` / `PNG` magic-byte validated uploads) with reference-range flags and non-diagnostic disclaimers.
+  - Optional standalone Python FastAPI microservice in `/ai-service/` (`uvicorn main:app --port 8001`).
+- **Guest Patient Flow & QR Check-In (`/guest-booking`, `/qr-check-in`, `/appointment`, `/api/guest/*`)**:
+  - Mobile OTP verification, automatic Patient ID generation (`MB-P-...`), smart queue wait-time prediction, scannable QR check-in pass, and self check-in verification.
+- **UI & Theme Polish**:
+  - Full-width Hero Image Carousel auto-rolling every `2.3s` with hover pause and reduced-motion support.
+  - Persistent Light & Dark theme toggle across public and clinical portals.
+

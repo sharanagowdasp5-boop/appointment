@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
+import { ArrowRight, CalendarCheck2, CheckCircle2, Search, X } from "lucide-react";
 import { useApp } from "../contexts/AppContext";
 import { api, formatDate, hospitalDate } from "../api/client";
 import { appointmentQrValue } from "../services/appointmentQr";
@@ -334,8 +335,26 @@ export default function MyAppointment() {
 
   return (
     <div className="appointments-page">
-      <div className="page-intro appointment-intro appointment-page-intro"><div><span className="eyebrow">YOUR HEALTH, ORGANIZED</span><h1>My appointments</h1><p>Keep track of upcoming visits and your care history.</p></div><Link className="button button-primary book-visit-cta" to="/doctors">Book an appointment <span className="button-arrow" aria-hidden="true">→</span></Link></div>
-      {notice && <div className="success-banner" role="status"><span>✓</span>{notice}<button onClick={() => setNotice("")} aria-label="Dismiss">×</button></div>}
+      <div className="page-intro appointment-intro appointment-page-intro">
+        <div>
+          <span className="eyebrow">YOUR HEALTH, ORGANIZED</span>
+          <h1>My appointments</h1>
+          <p>Keep track of upcoming visits and your care history.</p>
+        </div>
+        <Link className="button button-primary book-visit-cta whitespace-nowrap" to="/doctors">
+          <span>Book an appointment</span>
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
+      </div>
+      {notice && (
+        <div className="success-banner" role="status">
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice("")} aria-label="Dismiss">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {bookingConfirmation && <section className="booking-confirmation-slip" aria-label="Appointment booking slip">
         <div className="booking-confirmation-heading">
           <div><span className="eyebrow">BOOKING RECEIVED</span><h2>Your appointment slip</h2><p>Keep these details for your visit. Your request is awaiting the doctor's response.</p></div>
@@ -475,7 +494,52 @@ export default function MyAppointment() {
             );
           })}
         </div>
-      ) : <div className="empty-state"><span className="empty-icon">{appointmentSearch || statusFilter ? "⌕" : appointmentView === "upcoming" ? "♡" : "✓"}</span><strong>{appointmentSearch || statusFilter ? "No visits match these filters" : appointmentView === "upcoming" ? "No upcoming visits" : appointmentView === "history" ? "No visit history yet" : "No appointments yet"}</strong><p>{appointmentSearch || statusFilter ? "Try a different search or clear the status filter." : appointmentView === "upcoming" ? "When you request an appointment, it will appear here with its status and next steps." : appointmentView === "history" ? "Completed, cancelled, and declined appointments will appear here." : "Your booked visits will appear here. Search across all statuses whenever you need to find one."}</p>{appointmentSearch || statusFilter ? <button className="text-link" onClick={() => { setAppointmentSearch(""); setStatusFilter(""); setAppointmentView("all"); }}>Clear filters <span className="arrow-inline" aria-hidden="true">→</span></button> : appointmentView !== "history" && <Link className="button button-primary" to="/doctors">Book an appointment <span className="button-arrow" aria-hidden="true">→</span></Link>}</div>}
+      ) : (
+        <div className="empty-state">
+          <span className="empty-icon inline-flex items-center justify-center" aria-hidden="true">
+            {appointmentSearch || statusFilter ? (
+              <Search className="h-6 w-6" />
+            ) : (
+              <CalendarCheck2 className="h-6 w-6" />
+            )}
+          </span>
+          <strong>
+            {appointmentSearch || statusFilter
+              ? "No visits match these filters"
+              : appointmentView === "upcoming"
+                ? "No upcoming visits"
+                : appointmentView === "history"
+                  ? "No visit history yet"
+                  : "No appointments yet"}
+          </strong>
+          <p>
+            {appointmentSearch || statusFilter
+              ? "Try a different search or clear the status filter."
+              : appointmentView === "upcoming"
+                ? "When you request an appointment, it will appear here with its status and next steps."
+                : appointmentView === "history"
+                  ? "Completed, cancelled, and declined appointments will appear here."
+                  : "Your booked visits will appear here. Search across all statuses whenever you need to find one."}
+          </p>
+          {appointmentSearch || statusFilter ? (
+            <button
+              type="button"
+              className="text-link inline-flex items-center gap-1.5"
+              onClick={() => { setAppointmentSearch(""); setStatusFilter(""); setAppointmentView("all"); }}
+            >
+              <span>Clear filters</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : (
+            appointmentView !== "history" && (
+              <Link className="button button-primary" to="/doctors">
+                <span>Book an appointment</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            )
+          )}
+        </div>
+      )}
       <section className="care-tools-section" id="nearby-care">
         <div className="care-tools-heading"><span className="eyebrow">MORE SUPPORT</span><h2>Explore care near you</h2><p>Find nearby hospitals, see doctor matches, or get emergency guidance.</p></div>
         <PatientCareHub />

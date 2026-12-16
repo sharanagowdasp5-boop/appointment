@@ -83,6 +83,19 @@ const patientSchema = new Schema({
   },
   addresses: { type: [patientAddressSchema], default: [] },
   emergencyContact: { name: String, phone: String, relationship: String },
+  patientCode: {
+    type: String,
+    trim: true,
+    uppercase: true,
+    unique: true,
+    sparse: true,
+    maxlength: 40,
+    default: () => `MB-P-${randomBytes(3).toString("hex").toUpperCase()}`,
+  },
+  bloodGroup: { type: String, trim: true, maxlength: 10 },
+  allergies: { type: [String], default: [] },
+  chronicConditions: { type: [String], default: [] },
+  assignedDoctor: { type: Schema.Types.ObjectId, ref: "Doctor", default: null },
   medicalHistory: { type: String, maxlength: 5000, select: false },
   favoriteDoctors: [{ type: Schema.Types.ObjectId, ref: "Doctor" }],
   favoriteHospitals: [{ type: Schema.Types.ObjectId, ref: "Hospital" }],
@@ -416,6 +429,8 @@ const appointmentSchema = new Schema({
     changedAt: { type: Date, default: Date.now },
   }],
   activeSlotKey: { type: String, unique: true, sparse: true },
+  assignedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  assignmentMode: { type: String, enum: ["self-booked", "smart-recommended", "manual-staff", "emergency"], default: "self-booked" },
   notes: { type: String, maxlength: 500, select: false },
 }, options);
 appointmentSchema.index({ patient: 1, date: -1 });
@@ -509,11 +524,13 @@ medicalAccessLogSchema.index({ createdAt: -1 });
 
 const notificationSchema = new Schema({
   user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
-  type: { type: String, enum: ["appointment", "payment", "system"], default: "system" },
+  type: { type: String, enum: ["appointment", "payment", "system", "nurse_request", "escalation"], default: "system" },
+  priority: { type: String, enum: ["normal", "urgent", "emergency"], default: "normal" },
   title: { type: String, required: true, maxlength: 160 },
   message: { type: String, required: true, maxlength: 500 },
   readAt: Date,
   appointment: { type: Schema.Types.ObjectId, ref: "Appointment" },
+  nurseRequest: { type: Schema.Types.ObjectId, ref: "NurseRequest" },
 }, options);
 
 const reviewSchema = new Schema({
@@ -682,3 +699,260 @@ export const EmergencyRequest = mongoose.models.EmergencyRequest || model("Emerg
 export const Ambulance = mongoose.models.Ambulance || model("Ambulance", ambulanceSchema);
 export const AuditLog = mongoose.models.AuditLog || model("AuditLog", auditLogSchema);
 export const ReceptionistAttendance = mongoose.models.ReceptionistAttendance || model("ReceptionistAttendance", receptionistAttendanceSchema);
+
+const iotDeviceSchema = new Schema({
+  deviceId: { type: String, required: true, unique: true, trim: true, maxlength: 80 },
+  label: { type: String, trim: true, maxlength: 120 },
+  hospitalId: { type: String, trim: true, maxlength: 80 },
+  patientCode: { type: String, trim: true, maxlength: 60, index: true },
+  patientName: { type: String, trim: true, maxlength: 100 },
+  bedNumber: { type: String, trim: true, maxlength: 40 },
+  ward: { type: String, trim: true, maxlength: 80 },
+  sensors: { type: [String], default: ["MAX30102", "DS18B20", "AD8232"] },
+  status: { type: String, enum: ["online", "offline", "degraded"], default: "online", index: true },
+  dataSource: { type: String, enum: ["esp32_mqtt", "simulated"], default: "simulated" },
+  thresholds: {
+    heartRateMin: { type: Number, default: 50, min: 30, max: 120 },
+    heartRateMax: { type: Number, default: 120, min: 80, max: 220 },
+    spo2Min: { type: Number, default: 92, min: 70, max: 99 },
+    temperatureMax: { type: Number, default: 38.0, min: 36.0, max: 42.0 },
+  },
+  firmwareVersion: { type: String, trim: true, maxlength: 40 },
+  lastSeenAt: { type: Date, default: Date.now, index: true },
+}, options);
+
+const vitalReadingSchema = new Schema({
+  deviceId: { type: String, required: true, index: true, maxlength: 80 },
+  patientCode: { type: String, required: true, index: true, maxlength: 60 },
+  bedNumber: { type: String, trim: true, maxlength: 40 },
+  heartRate: { type: Number, min: 20, max: 260 },
+  spo2: { type: Number, min: 40, max: 100 },
+  temperature: { type: Number, min: 30, max: 45 },
+  ecgWaveform: { type: [Number], default: [] },
+  dataSource: { type: String, enum: ["esp32_mqtt", "simulated"], required: true, default: "simulated" },
+  recordedAt: { type: Date, default: Date.now, index: true },
+}, options);
+vitalReadingSchema.index({ deviceId: 1, recordedAt: -1 });
+
+const vitalAlertSchema = new Schema({
+  alertId: { type: String, required: true, unique: true },
+  deviceId: { type: String, required: true, index: true },
+  patientCode: { type: String, required: true, index: true },
+  severity: { type: String, enum: ["warning", "critical"], required: true },
+  metric: { type: String, enum: ["heartRate", "spo2", "temperature", "connectivity"], required: true },
+  value: { type: Number },
+  threshold: { type: Number },
+  message: { type: String, required: true, maxlength: 400 },
+  dataSource: { type: String, enum: ["esp32_mqtt", "simulated"], default: "simulated" },
+  status: { type: String, enum: ["active", "acknowledged", "resolved"], default: "active", index: true },
+  acknowledgedBy: { type: String, trim: true, maxlength: 120 },
+  acknowledgedAt: { type: Date },
+  resolvedBy: { type: String, trim: true, maxlength: 120 },
+  resolvedAt: { type: Date },
+  resolutionNote: { type: String, trim: true, maxlength: 500 },
+}, options);
+
+const smartBedTelemetrySchema = new Schema({
+  bedNumber: { type: String, required: true, unique: true, trim: true, uppercase: true, maxlength: 40 },
+  ward: { type: String, required: true, trim: true, maxlength: 80 },
+  bedType: { type: String, enum: ["general", "icu", "emergency", "maternity", "pediatric"], default: "general" },
+  occupied: { type: Boolean, default: false, index: true },
+  sensorId: { type: String, trim: true, maxlength: 80 },
+  patientCode: { type: String, trim: true, maxlength: 60 },
+  dataSource: { type: String, enum: ["esp32_mqtt", "simulated", "manual"], default: "simulated" },
+  lastChangedAt: { type: Date, default: Date.now },
+}, options);
+
+const consultationDraftSchema = new Schema({
+  draftId: { type: String, required: true, unique: true },
+  doctorUserId: { type: String, required: true, index: true },
+  doctorName: { type: String, trim: true, maxlength: 120 },
+  patientCode: { type: String, required: true, index: true, maxlength: 60 },
+  patientName: { type: String, trim: true, maxlength: 120 },
+  appointmentId: { type: String, trim: true, maxlength: 80 },
+  consentObtained: { type: Boolean, required: true },
+  consentTimestamp: { type: Date, required: true },
+  retentionHours: { type: Number, default: 24, min: 1, max: 168 },
+  recordingExpiresAt: { type: Date, required: true },
+  audioPurgedAt: { type: Date, default: null },
+  transcriptEncrypted: { type: String, default: "" },
+  symptoms: { type: [String], default: [] },
+  clinicalNoteDraft: { type: String, maxlength: 8000 },
+  diagnosisDraft: { type: String, maxlength: 1000 },
+  prescriptionDraft: [{
+    medicine: { type: String, maxlength: 160 },
+    dosage: { type: String, maxlength: 80 },
+    frequency: { type: String, maxlength: 80 },
+    duration: { type: String, maxlength: 80 },
+  }],
+  labRequests: { type: [String], default: [] },
+  followUpRecommendation: { type: String, maxlength: 500 },
+  aiProvider: { type: String, trim: true, maxlength: 60 },
+  reviewStatus: { type: String, enum: ["draft", "approved", "discarded"], default: "draft", index: true },
+  approvedBy: { type: String, trim: true, maxlength: 120 },
+  approvedAt: { type: Date },
+}, options);
+
+const labReportAnalysisSchema = new Schema({
+  analysisId: { type: String, required: true, unique: true },
+  patientCode: { type: String, required: true, index: true, maxlength: 60 },
+  uploadedBy: { type: String, required: true, maxlength: 120 },
+  reportTitle: { type: String, required: true, maxlength: 200 },
+  extractedMetrics: [{
+    testName: String,
+    value: Number,
+    unit: String,
+    referenceRange: String,
+    status: { type: String, enum: ["normal", "low", "high", "critical"] },
+    explanation: String,
+  }],
+  plainLanguageSummary: { type: String, maxlength: 4000 },
+  outOfRangeCount: { type: Number, default: 0 },
+  disclaimer: { type: String, required: true, maxlength: 400 },
+  analyzedBy: { type: String, trim: true, maxlength: 60 },
+}, options);
+
+const guestBookingSchema = new Schema({
+  patientCode: { type: String, required: true, unique: true, index: true },
+  fullName: { type: String, required: true, trim: true, maxlength: 100 },
+  phone: { type: String, required: true, trim: true, maxlength: 30 },
+  email: { type: String, trim: true, lowercase: true, maxlength: 254 },
+  age: { type: Number, min: 1, max: 120 },
+  doctorId: { type: String, required: true, maxlength: 80 },
+  doctorName: { type: String, trim: true, maxlength: 120 },
+  hospitalName: { type: String, trim: true, maxlength: 160 },
+  date: { type: String, required: true, maxlength: 20 },
+  slot: { type: String, required: true, maxlength: 20 },
+  reasonForVisit: { type: String, trim: true, maxlength: 1000 },
+  queueToken: { type: Number, required: true, min: 1 },
+  estimatedWaitMinutes: { type: Number, default: 15, min: 0 },
+  status: { type: String, enum: ["confirmed", "checked-in", "in-consultation", "completed", "delayed"], default: "confirmed", index: true },
+  qrToken: { type: String, required: true },
+  checkedInAt: { type: Date },
+  verifiedAt: { type: Date, required: true },
+}, options);
+
+const guestOtpSessionSchema = new Schema({
+  phoneIdentity: { type: String, required: true, index: true },
+  otpHash: { type: String, required: true },
+  attempts: { type: Number, default: 0 },
+  expiresAt: { type: Date, required: true },
+  verified: { type: Boolean, default: false },
+  verificationToken: { type: String },
+}, options);
+
+const phiAuditLogSchema = new Schema({
+  actorId: { type: String, required: true, index: true },
+  actorRole: { type: String, required: true },
+  action: { type: String, required: true, maxlength: 100 },
+  resourceType: { type: String, required: true, maxlength: 80 },
+  resourceId: { type: String, maxlength: 120 },
+  patientCode: { type: String, maxlength: 60 },
+  details: { type: Schema.Types.Mixed, default: {} },
+}, options);
+
+export const IotDevice = mongoose.models.IotDevice || model("IotDevice", iotDeviceSchema);
+export const VitalReading = mongoose.models.VitalReading || model("VitalReading", vitalReadingSchema);
+export const VitalAlert = mongoose.models.VitalAlert || model("VitalAlert", vitalAlertSchema);
+export const SmartBedTelemetry = mongoose.models.SmartBedTelemetry || model("SmartBedTelemetry", smartBedTelemetrySchema);
+export const ConsultationDraft = mongoose.models.ConsultationDraft || model("ConsultationDraft", consultationDraftSchema);
+export const LabReportAnalysis = mongoose.models.LabReportAnalysis || model("LabReportAnalysis", labReportAnalysisSchema);
+export const GuestBooking = mongoose.models.GuestBooking || model("GuestBooking", guestBookingSchema);
+export const GuestOtpSession = mongoose.models.GuestOtpSession || model("GuestOtpSession", guestOtpSessionSchema);
+export const PhiAuditLog = mongoose.models.PhiAuditLog || model("PhiAuditLog", phiAuditLogSchema);
+
+const NURSE_AVAILABILITY_STATUSES = ["available", "busy", "off-duty"];
+const NURSE_REQUEST_TYPES = [
+  "General Assistance",
+  "Check Patient Vitals",
+  "Injection Assistance",
+  "Dressing Assistance",
+  "Emergency Assistance",
+];
+const NURSE_REQUEST_STATUSES = ["pending", "accepted", "completed", "cancelled"];
+
+const nurseSchema = new Schema({
+  user: { type: Schema.Types.ObjectId, ref: "User", required: true, unique: true },
+  name: { type: String, required: true, trim: true, maxlength: 100 },
+  hospital: { type: Schema.Types.ObjectId, ref: "Hospital", default: null, index: true },
+  department: { type: Schema.Types.ObjectId, ref: "Department", default: null },
+  ward: { type: String, trim: true, maxlength: 80, default: "General Ward" },
+  shift: { type: String, trim: true, maxlength: 60, default: "Day Shift" },
+  availabilityStatus: { type: String, enum: NURSE_AVAILABILITY_STATUSES, default: "available", index: true },
+  phone: { type: String, trim: true, maxlength: 30 },
+  isActive: { type: Boolean, default: true, index: true },
+}, options);
+nurseSchema.index({ hospital: 1, availabilityStatus: 1, isActive: 1 });
+
+const patientMedicalRecordSchema = new Schema({
+  patient: { type: Schema.Types.ObjectId, ref: "Patient", required: true, index: true },
+  patientCode: { type: String, trim: true, uppercase: true, maxlength: 40, index: true },
+  doctor: { type: Schema.Types.ObjectId, ref: "Doctor", required: true, index: true },
+  appointment: { type: Schema.Types.ObjectId, ref: "Appointment", default: null },
+  chiefComplaint: { type: String, trim: true, maxlength: 500, default: "" },
+  symptoms: { type: [String], default: [] },
+  allergies: { type: [String], default: [] },
+  medicalHistoryEncrypted: { type: String, maxlength: 8000, select: false, default: "" },
+  vitalsSnapshot: {
+    heartRate: { type: Number, min: 20, max: 260 },
+    spo2: { type: Number, min: 40, max: 100 },
+    temperature: { type: Number, min: 30, max: 45 },
+    bloodPressure: { type: String, trim: true, maxlength: 30 },
+    recordedAt: { type: Date },
+  },
+  diagnosis: { type: String, trim: true, maxlength: 500, default: "" },
+  prescriptions: [{
+    medicine: { type: String, trim: true, maxlength: 160 },
+    dosage: { type: String, trim: true, maxlength: 80 },
+    frequency: { type: String, trim: true, maxlength: 80 },
+    duration: { type: String, trim: true, maxlength: 80 },
+    instructions: { type: String, trim: true, maxlength: 400 },
+  }],
+  labReports: [{
+    title: { type: String, trim: true, maxlength: 160 },
+    summary: { type: String, trim: true, maxlength: 1000 },
+    status: { type: String, trim: true, maxlength: 40 },
+    reportedAt: { type: Date, default: Date.now },
+  }],
+  consultationNotesEncrypted: { type: String, maxlength: 12000, select: false, default: "" },
+  recordedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  updatedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+}, options);
+patientMedicalRecordSchema.index({ patient: 1, createdAt: -1 });
+
+const nurseRequestSchema = new Schema({
+  hospital: { type: Schema.Types.ObjectId, ref: "Hospital", default: null, index: true },
+  department: { type: Schema.Types.ObjectId, ref: "Department", default: null },
+  doctor: { type: Schema.Types.ObjectId, ref: "Doctor", required: true, index: true },
+  doctorUser: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  doctorName: { type: String, required: true, trim: true, maxlength: 120 },
+  patient: { type: Schema.Types.ObjectId, ref: "Patient", default: null, index: true },
+  patientCode: { type: String, required: true, trim: true, uppercase: true, maxlength: 60, index: true },
+  patientName: { type: String, trim: true, maxlength: 120, default: "Patient" },
+  appointment: { type: Schema.Types.ObjectId, ref: "Appointment", default: null },
+  roomNumber: { type: String, required: true, trim: true, maxlength: 40 },
+  requestType: { type: String, enum: NURSE_REQUEST_TYPES, required: true },
+  priority: { type: String, enum: ["normal", "urgent", "emergency"], default: "normal", index: true },
+  notes: { type: String, trim: true, maxlength: 500, default: "" },
+  status: { type: String, enum: NURSE_REQUEST_STATUSES, default: "pending", index: true },
+  activeRequestKey: { type: String, unique: true, sparse: true },
+  acceptedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  acceptedByName: { type: String, trim: true, maxlength: 120, default: "" },
+  acceptedAt: { type: Date, default: null },
+  completedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  completedByName: { type: String, trim: true, maxlength: 120, default: "" },
+  completedAt: { type: Date, default: null },
+  completionNote: { type: String, trim: true, maxlength: 400, default: "" },
+  escalated: { type: Boolean, default: false, index: true },
+  escalatedAt: { type: Date, default: null },
+  escalatedTo: [{ type: Schema.Types.ObjectId, ref: "User" }],
+}, options);
+nurseRequestSchema.index({ hospital: 1, status: 1, priority: -1, createdAt: -1 });
+nurseRequestSchema.index({ doctor: 1, createdAt: -1 });
+
+export const Nurse = mongoose.models.Nurse || model("Nurse", nurseSchema);
+export const PatientMedicalRecord = mongoose.models.PatientMedicalRecord || model("PatientMedicalRecord", patientMedicalRecordSchema);
+export const NurseRequest = mongoose.models.NurseRequest || model("NurseRequest", nurseRequestSchema);
+export { NURSE_REQUEST_TYPES, NURSE_AVAILABILITY_STATUSES, NURSE_REQUEST_STATUSES };
+
+

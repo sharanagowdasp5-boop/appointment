@@ -1,10 +1,22 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Banknote,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  MapPin,
+  ShieldCheck,
+  Star,
+} from "lucide-react";
 import { useApp } from "../contexts/AppContext";
 import { api, hospitalDate } from "../api/client";
 import { formatDoctorExperience } from "../services/formatDoctorExperience";
 import { approximateTravelMinutes, directionsUrl, distanceInKilometers, getBrowserLocation, reverseGeocodeOpenStreetMap, searchOpenStreetMap } from "../services/geo";
 import DoctorImage from "../Components/DoctorImage";
+import GuestBookingPanel from "../Components/GuestBookingPanel";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
 const LocationMap = lazy(() => import("../Components/LocationMap.jsx"));
 
@@ -509,7 +521,10 @@ export default function Appointment() {
 
   return (
     <div className="booking-page">
-      <button className="back-link" onClick={() => navigate("/doctors")}><span className="back-arrow" aria-hidden="true">←</span><span>Back to doctors</span></button>
+      <button type="button" className="back-link inline-flex items-center gap-2" onClick={() => navigate("/doctors")}>
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        <span>Back to doctors</span>
+      </button>
 
       {bookingOptions.hospitals.length > 0 && (
         <section className="sched-guided-selector" aria-label="Select hospital, department, and doctor">
@@ -560,10 +575,23 @@ export default function Appointment() {
           <section className="doctor-profile-card">
             <div className="profile-image"><DoctorImage src={doctor.image} name={doctor.name} alt={`${doctor.name} profile photo`} /><span className="availability-tag"><i /> Verified clinician</span></div>
             <div className="profile-copy">
-              <div className="profile-title"><div><span className="eyebrow">{doctor.department?.name ? `${doctor.department.name} · ${doctor.speciality}` : doctor.speciality}</span><h1>{doctor.name}</h1></div><span className="verified-badge">✓ Verified</span></div>
+              <div className="profile-title"><div><span className="eyebrow">{doctor.department?.name ? `${doctor.department.name} · ${doctor.speciality}` : doctor.speciality}</span><h1>{doctor.name}</h1></div><span className="verified-badge inline-flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Verified</span></div>
               <p className="profile-credentials">{doctor.degree || "Board-certified specialist"} <span>·</span> {formatDoctorExperience(doctor.experience)}</p>
               <p className="profile-about">{doctor.about || "Providing thoughtful, evidence-based care with a focus on your individual needs."}</p>
-              <div className="profile-facts"><span><b>{doctor.rating > 0 ? `★ ${doctor.rating}` : "New clinician"}</b>{doctor.rating > 0 ? " patient rating" : ""}</span><span>◷ {formatDoctorExperience(doctor.experience)}</span><span>⌖ {doctor.hospital?.name || "MediBook Health"}</span></div>
+              <div className="profile-facts">
+                <span className="inline-flex items-center gap-1.5">
+                  <Star className="h-3.5 w-3.5 text-amber-500 fill-current" aria-hidden="true" />
+                  <b>{doctor.rating > 0 ? doctor.rating : "New clinician"}</b>{doctor.rating > 0 ? " patient rating" : ""}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                  {formatDoctorExperience(doctor.experience)}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  {doctor.hospital?.name || "MediBook Health"}
+                </span>
+              </div>
               <div className="profile-fee"><span>Consultation fee</span><strong className="tabular-nums">₹{displayFee}</strong></div>
             </div>
           </section>
@@ -705,29 +733,116 @@ export default function Appointment() {
               </div>
               <label className="booking-consent booking-location-consent"><input type="checkbox" checked={locationConsent} disabled={!selectedLocation} onChange={(event) => setLocationConsent(event.target.checked)} />I agree to share the selected map pin with the hospital for this appointment only.</label>
               <p className="booking-location-coordinates">{selectedLocation ? `Pin: ${selectedLocation.latitude.toFixed(5)}, ${selectedLocation.longitude.toFixed(5)}${selectedLocationLabel ? ` · ${selectedLocationLabel}` : ""}` : "No pin selected. The address above will be used."}</p>
-              <div className="booking-form-section">
-                <div><h3>Payment method</h3><p>Payment is recorded only after verified checkout or authorized reception collection.</p></div>
-                <div className="booking-payment-options">
-                  <label className={`booking-payment-option${paymentMethod === "razorpay" ? " selected" : ""}`}>
-                    <input type="radio" name="paymentMethod" value="razorpay" checked={paymentMethod === "razorpay"} disabled={!paymentMethods.razorpay} onChange={() => setPaymentMethod("razorpay")} />
-                    <span><strong>Online payment · Razorpay</strong><small>{paymentMethods.razorpay ? "UPI, cards, net banking, and supported wallets." : "Contact the hospital to enable online payments."}</small></span>
+              <div className="booking-form-section rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/60 sm:p-5">
+                <div className="mb-3">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Payment &amp; Checkout</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">Payment is recorded only after verified checkout or authorized reception collection.</p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+                    paymentMethod === "razorpay"
+                      ? "border-blue-600 bg-blue-50/80 ring-2 ring-blue-600/15 dark:border-blue-500 dark:bg-blue-950/50"
+                      : "border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"
+                  } ${!paymentMethods.razorpay ? "opacity-60 cursor-not-allowed" : ""}`}>
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="razorpay"
+                      className="mt-1"
+                      checked={paymentMethod === "razorpay"}
+                      disabled={!paymentMethods.razorpay}
+                      onChange={() => setPaymentMethod("razorpay")}
+                    />
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
+                        <CreditCard className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                        <span>Online · Razorpay</span>
+                      </span>
+                      <small className="mt-0.5 block text-xs text-slate-600 dark:text-slate-400">
+                        {paymentMethods.razorpay ? "UPI, cards, net banking & wallets." : "Contact hospital to enable online checkout."}
+                      </small>
+                    </span>
                   </label>
-                  <label className={`booking-payment-option${paymentMethod === "cash-at-hospital" ? " selected" : ""}`}>
-                    <input type="radio" name="paymentMethod" value="cash-at-hospital" checked={paymentMethod === "cash-at-hospital"} disabled={!paymentMethods.cashAtHospital} onChange={() => setPaymentMethod("cash-at-hospital")} />
-                    <span><strong>Cash at Hospital</strong><small>Book your appointment now and pay the consultation fee at the hospital reception when you arrive.</small></span>
+
+                  <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+                    paymentMethod === "cash-at-hospital"
+                      ? "border-blue-600 bg-blue-50/80 ring-2 ring-blue-600/15 dark:border-blue-500 dark:bg-blue-950/50"
+                      : "border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"
+                  } ${!paymentMethods.cashAtHospital ? "opacity-60 cursor-not-allowed" : ""}`}>
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="cash-at-hospital"
+                      className="mt-1"
+                      checked={paymentMethod === "cash-at-hospital"}
+                      disabled={!paymentMethods.cashAtHospital}
+                      onChange={() => setPaymentMethod("cash-at-hospital")}
+                    />
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
+                        <Banknote className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                        <span>Cash at Hospital</span>
+                      </span>
+                      <small className="mt-0.5 block text-xs text-slate-600 dark:text-slate-400">
+                        Confirm slot now and pay fee at hospital reception upon arrival.
+                      </small>
+                    </span>
                   </label>
                 </div>
+
+                <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+                    <span>Doctor consultation ({slot || "Select a slot above"})</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">₹{displayFee}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+                    <span>Selected payment mode</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200">
+                      {paymentMethod === "cash-at-hospital" ? "Pay at hospital desk" : "Pay online after confirmation"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-slate-200 pt-2.5 text-sm font-bold text-slate-900 dark:border-slate-800 dark:text-white">
+                    <span className="inline-flex items-center gap-1.5">
+                      <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                      <span>Total Consultation Fee</span>
+                    </span>
+                    <span className="text-lg tabular-nums">₹{displayFee}</span>
+                  </div>
+                </div>
               </div>
+
               {bookingProfileError && <p className="inline-error" role="alert">{bookingProfileError}</p>}
               {error && <p className="inline-error" role="alert">{error}</p>}
               {alternativeSlots.length > 0 && <div className="doctor-alternative-slots"><strong>Suggested open times</strong>{alternativeSlots.map((item) => <button type="button" key={`${item.date}-${item.slot}`} onClick={() => { handleDateChange(item.date); setSlot(item.slot); setAlternativeSlots([]); }}>{item.date} · {item.slot}</button>)}</div>}
-              <div className="booking-summary"><span><span className="summary-check">✓</span>{paymentMethod === "cash-at-hospital" ? "Cash due at hospital reception" : "Request confirmation before online payment"}</span><strong className="tabular-nums">₹{displayFee}</strong></div>
-              <button type="submit" className="button button-primary book-button" disabled={!slot || saving || !paymentMethods[paymentMethod === "razorpay" ? "razorpay" : "cashAtHospital"]}>{saving ? "Confirming your visit…" : "Confirm appointment"} <span className="button-arrow" aria-hidden="true">→</span></button>
+              <button
+                type="submit"
+                className="button button-primary book-button min-h-[48px] w-full text-sm font-semibold"
+                disabled={!slot || saving || !paymentMethods[paymentMethod === "razorpay" ? "razorpay" : "cashAtHospital"]}
+              >
+                <span>{saving ? "Confirming your visit…" : slot ? `Confirm appointment · ${date} at ${slot}` : "Select a time slot to confirm"}</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
               <p className="booking-terms">By booking, you agree to our appointment and cancellation policies. Location sharing is optional and limited to this visit.</p>
-            </form> : <div className="booking-sign-in">
-              <p>{user ? "Please use a patient account to book an appointment." : "Sign in as a patient to add your details and confirm this appointment."}</p>
-              <button type="button" className="button button-primary book-button" disabled={!slot} onClick={() => user ? setError("Only patient accounts can book appointments.") : navigate("/login", { state: { from: `/appointment/${activeDocId}`, fromState: { booking: { doctorId: activeDocId, date, slot } } } })}>{user ? "Patient account required" : "Sign in to book"} <span className="button-arrow" aria-hidden="true">→</span></button>
-            </div>}
+            </form> : (
+              <div className="space-y-4">
+                <div className="booking-sign-in">
+                  <p>{user ? "Please use a patient account to book a registered appointment." : "Sign in for saved records, or book below as a Guest in 30 seconds with Mobile OTP."}</p>
+                  <button type="button" className="button button-primary book-button min-h-[46px]" disabled={!slot} onClick={() => user ? setError("Only patient accounts can book appointments.") : navigate("/login", { state: { from: `/appointment/${activeDocId}`, fromState: { booking: { doctorId: activeDocId, date, slot } } } })}>
+                    <span>{user ? "Patient account required" : "Sign in to book"}</span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+                {!user && (
+                  <GuestBookingPanel
+                    doctorId={activeDocId}
+                    doctorName={doctor.name}
+                    hospitalName={doctor.hospital?.name || "MediBook Care Hospital"}
+                    selectedDate={date}
+                    selectedSlot={slot}
+                  />
+                )}
+              </div>
+            )}
           </section>
         </div>
       )}

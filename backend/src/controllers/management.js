@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { Appointment, AuditLog, Bed, Department, Doctor, DoctorAvailability, EmergencyRequest, Hospital, MedicalAccessLog, MedicalRecord, NewsletterSubscription, Notification, Patient, Payment, Specialization, User } from "../models/index.js";
+import { Appointment, AuditLog, Bed, Department, Doctor, DoctorAvailability, EmergencyRequest, Hospital, MedicalAccessLog, MedicalRecord, NewsletterSubscription, Notification, Nurse, Patient, Payment, Specialization, User } from "../models/index.js";
 import { AppError, asyncHandler, authorize, objectId, requireAuth, validate } from "../middleware/index.js";
 import { hospitalClock, isPastSlot } from "../helpers/time.js";
 import { assignedHospitalId } from "../helpers/role-access.js";
@@ -1347,6 +1347,13 @@ export async function managementHandler47(request, response) {
     role: "nurse",
     hospital: hospital._id,
     passwordHash: await bcrypt.hash(request.body.password, 12),
+  });
+  await Nurse.create({
+    user: user._id,
+    name: user.name,
+    hospital: hospital._id,
+    phone: user.phone,
+    availabilityStatus: "available",
   });
   await writeAuditLog(request, "nurse.created", "User", user._id, { hospitalId: hospital._id.toString() });
   return response.status(201).json({

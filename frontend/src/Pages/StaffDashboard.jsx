@@ -4,6 +4,7 @@ import { api, downloadFile, formatDate, hospitalDate } from "../api/client";
 import { useApp } from "../contexts/AppContext";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
 import DepartmentManagement from "../Components/DepartmentManagement.jsx";
+import SmartHospitalOverviewWidget from "../Components/SmartHospitalOverviewWidget.jsx";
 
 const AdminEmergencyPanel = lazy(() => import("../Components/AdminEmergencyPanel.jsx"));
 
@@ -856,6 +857,7 @@ export default function StaffDashboard() {
       </nav>}
       {error && <div className="inline-error error-banner" role="alert">{error}</div>}
       {notice && <div className="success-banner" role="status"><span>✓</span>{notice}<button onClick={() => setNotice("")} aria-label="Dismiss">×</button></div>}
+      {isAdmin && <SmartHospitalOverviewWidget />}
       {isAdmin ? (
         <>
           <div className="admin-dashboard-metrics" id="admin-overview">

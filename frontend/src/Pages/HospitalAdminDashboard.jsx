@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
+import SmartHospitalOverviewWidget from "../Components/SmartHospitalOverviewWidget";
+import SmartAssignmentPanel from "../Components/SmartAssignmentPanel";
 
 const pageSize = 10;
 
@@ -225,6 +227,8 @@ export default function HospitalAdminDashboard({ mode = "overview", readOnly = f
           <SummaryCard label="Patients served" value={data.analytics?.metrics?.totalPatients} detail="Patients linked to this hospital" icon="♙" />
           <SummaryCard label="Beds available" value={data.beds?.availableBeds} detail="Current hospital inventory" icon="▣" />
         </div>
+        <SmartHospitalOverviewWidget />
+        {!readOnly && <SmartAssignmentPanel onAssigned={refresh} />}
         <section className="admin-overview-card hospital-admin-quick-actions">
           <div className="admin-overview-card-heading"><div><h2>Common tasks</h2><p>Choose an area to manage.</p></div></div>
           <div className="hospital-admin-action-grid">
@@ -254,6 +258,7 @@ export default function HospitalAdminDashboard({ mode = "overview", readOnly = f
       </>}
 
       {mode === "appointments" && <>
+        {!readOnly && <SmartAssignmentPanel onAssigned={refresh} />}
         {searchForm("Search by patient, doctor, or appointment ID")}
         <section className="admin-overview-card">
           <div className="admin-overview-card-heading"><div><h2>Hospital appointments</h2><p>{data.total || 0} matching records</p></div></div>

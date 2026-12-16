@@ -30,6 +30,12 @@ import patientsRouter from "./routes/patients.js";
 import bedsRouter from "./routes/beds.js";
 import admissionsRouter from "./routes/admissions.js";
 import schedulesRouter from "./routes/schedules.js";
+import iotRouter from "./routes/iot.js";
+import clinicalAiRouter from "./routes/clinical-ai.js";
+import guestRouter from "./routes/guest.js";
+import coordinationRouter from "./routes/coordination.js";
+import { startIotServices, stopIotServices } from "./services/iot-mqtt.js";
+import { startEscalationWatchdog, stopEscalationWatchdog } from "./services/coordination.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendDistDir = path.resolve(__dirname, "../../frontend/dist");
@@ -45,14 +51,31 @@ const defaultClientOrigin = process.env.NODE_ENV === "production"
   : "http://localhost:3000";
 const allowedOrigins = [
   ...new Set(
-    (process.env.CLIENT_ORIGIN || defaultClientOrigin).split(",").map((origin) => origin.trim()),
+    (process.env.CLIENT_ORIGIN || defaultClientOrigin).split(",").map((origin) => origin.trim()).filter(Boolean),
   ),
 ];
+if (process.env.APP_URL) {
+  try {
+    const appOrigin = new URL(process.env.APP_URL).origin;
+    if (!allowedOrigins.includes(appOrigin)) allowedOrigins.push(appOrigin);
+  } catch {
+    // Ignore malformed APP_URL
+  }
+}
 if (process.env.NODE_ENV === "production" && !allowedOrigins.includes(defaultClientOrigin)) {
   allowedOrigins.push(defaultClientOrigin);
 }
 if (process.env.NODE_ENV !== "production") {
-  allowedOrigins.push("http://localhost:5173", "http://127.0.0.1:5173", "http://127.0.0.1:3000");
+  for (const devOrigin of [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+  ]) {
+    if (!allowedOrigins.includes(devOrigin)) allowedOrigins.push(devOrigin);
+  }
   for (const addresses of Object.values(os.networkInterfaces())) {
     for (const address of addresses || []) {
       if (address.family === "IPv4" && !address.internal) {
@@ -61,25 +84,58 @@ if (process.env.NODE_ENV !== "production") {
     }
   }
 }
+
+const isSameHostOrigin = (origin, headers = {}) => {
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const candidates = [headers["x-forwarded-host"], headers.host]
+      .filter(Boolean)
+      .flatMap((value) => String(value).split(","))
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean);
+    return candidates.includes(originHost);
+  } catch {
+    return false;
+  }
+};
+
+const isOriginAllowed = (origin, headers = {}) => {
+  if (!origin || !process.env.CLIENT_ORIGIN) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  return isSameHostOrigin(origin, headers);
+};
+
 const httpServer = http.createServer(app);
 const io = new SocketServer(httpServer, {
+  allowRequest(request, callback) {
+    callback(null, isOriginAllowed(request.headers.origin, request.headers));
+  },
   cors: {
-    origin: process.env.CLIENT_ORIGIN ? allowedOrigins : true,
+    origin: true,
     credentials: true,
   },
 });
 app.locals.io = io;
 io.use(async (socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (!token) {
+    socket.user = { sub: `viewer:${socket.id}`, role: "guest" };
+    return next();
+  }
   let claims;
   try {
-    const token = socket.handshake.auth?.token;
     claims = jwt.verify(token, process.env.JWT_SECRET);
   } catch {
     return next(new Error("Authentication required."));
   }
   if (!claims?.sub) return next(new Error("Authentication required."));
   if (mongoose.connection.readyState !== 1) {
-    return next(new Error("Socket authentication is temporarily unavailable."));
+    socket.user = {
+      sub: String(claims.sub),
+      role: claims.role || "patient",
+      hospital: claims.hospital ? String(claims.hospital) : undefined,
+    };
+    return next();
   }
   try {
     const userQuery = User.findById(claims.sub);
@@ -105,14 +161,27 @@ io.use(async (socket, next) => {
 });
 io.on("connection", (socket) => {
   socket.join(socket.user.sub);
-  socket.join("availability");
-  if (["staff_admin", "admin", "super_admin"].includes(socket.user.role)) socket.join("staff");
-  if (["receptionist", "hospital_admin", "nurse"].includes(socket.user.role) && socket.user.hospital) {
+  socket.join("iot-monitoring");
+  if (socket.user.role !== "guest") {
+    socket.join("availability");
+  }
+  if (["doctor", "nurse", "staff_admin", "admin", "super_admin", "hospital_admin"].includes(socket.user.role)) {
+    socket.join("staff");
+  }
+  if (socket.user.role === "nurse") {
+    socket.join("nurses");
+    if (socket.user.hospital) socket.join(`hospital:${socket.user.hospital}:nurses`);
+  }
+  if (["hospital_admin", "staff_admin", "admin", "super_admin"].includes(socket.user.role)) {
+    socket.join("escalation");
+    if (socket.user.hospital) socket.join(`hospital:${socket.user.hospital}:escalation`);
+  }
+  if (["receptionist", "hospital_admin", "nurse", "doctor"].includes(socket.user.role) && socket.user.hospital) {
     socket.join(`hospital:${socket.user.hospital}`);
   }
 });
 app.disable("x-powered-by");
-app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
+app.set("trust proxy", 1);
 app.use(helmet({
   contentSecurityPolicy: false,
   frameguard: false,
@@ -120,14 +189,14 @@ app.use(helmet({
   crossOriginOpenerPolicy: false,
   crossOriginResourcePolicy: false,
 }));
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin || !process.env.CLIENT_ORIGIN || allowedOrigins.includes(origin)) return callback(null, true);
-    const error = new Error("This origin is not allowed by the API. Add it to CLIENT_ORIGIN.");
-    error.status = 403;
-    return callback(error);
-  },
-  credentials: true,
+app.use(cors((request, callback) => {
+  const origin = request.header("Origin");
+  if (!request.path.startsWith("/api") || isOriginAllowed(origin, request.headers)) {
+    return callback(null, { origin: true, credentials: true });
+  }
+  const error = new Error("This origin is not allowed by the API. Add it to CLIENT_ORIGIN.");
+  error.status = 403;
+  return callback(error);
 }));
 app.use(express.json({
   limit: "20kb",
@@ -166,6 +235,10 @@ app.use("/api/patients", patientsRouter);
 app.use("/api/beds", bedsRouter);
 app.use("/api/admissions", admissionsRouter);
 app.use("/api/schedules", schedulesRouter);
+app.use("/api/iot", iotRouter);
+app.use("/api/clinical-ai", clinicalAiRouter);
+app.use("/api/guest", guestRouter);
+app.use("/api/coordination", coordinationRouter);
 
 if (fs.existsSync(frontendDistDir)) {
   app.use(express.static(frontendDistDir));
@@ -222,10 +295,16 @@ const startServer = async () => {
       console.error("API server listen error:", error.code || error.message);
       process.exitCode = 1;
     });
-    const server = httpServer.listen(port, "0.0.0.0", () => console.log(`MediBook API listening on http://0.0.0.0:${port}`));
+    const server = httpServer.listen(port, "0.0.0.0", () => {
+      console.log(`MediBook API listening on http://0.0.0.0:${port}`);
+      startIotServices(io);
+      startEscalationWatchdog(io);
+    });
 
     for (const signal of ["SIGINT", "SIGTERM"]) {
       process.on(signal, () => {
+        stopIotServices();
+        stopEscalationWatchdog();
         server.close(async () => {
           await mongoose.disconnect();
           process.exit(0);

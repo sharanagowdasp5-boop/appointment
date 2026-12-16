@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatDate } from "../api/client";
 import { appointmentIdFromInput } from "../services/appointmentQr";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
+import SmartAssignmentPanel from "../Components/SmartAssignmentPanel";
 
 function ReceptionistDashboard() {
   const [dashboard, setDashboard] = useState(null);
@@ -43,7 +44,7 @@ function ReceptionistDashboard() {
     }
   }, [appointmentQuery, page]);
 
-  const connection = useAppointmentUpdates(refresh);
+  const connection = useAppointmentUpdates(refresh, null, { "appointment:assigned": refresh });
 
   useEffect(() => {
     refresh();
@@ -208,6 +209,8 @@ function ReceptionistDashboard() {
         <div className="metric-card"><span>◷</span><small>Checked in · shown</small><strong>{dashboard?.appointments.filter((item) => item.status === "checked-in").length ?? "—"}</strong></div>
         <div className="metric-card"><span>⌕</span><small>Active queues</small><strong>{dashboard?.queues.length ?? "—"}</strong></div>
       </section>
+
+      <SmartAssignmentPanel onAssigned={refresh} />
 
       <div className="receptionist-workspace">
         <section className="staff-card receptionist-check-in-card" id="reception-check-in">

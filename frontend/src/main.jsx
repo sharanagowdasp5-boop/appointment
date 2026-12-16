@@ -6,6 +6,7 @@ import './styles/hospital-design.css'
 import App from './App.jsx'
 import {BrowserRouter } from 'react-router-dom'
 import AppContextProvider from './contexts/AppContext.jsx'
+import { ThemeProvider } from './contexts/ThemeContext.jsx'
 
 
 createRoot(document.getElementById('root')).render(
@@ -13,9 +14,11 @@ createRoot(document.getElementById('root')).render(
     <LazyMotion features={domAnimation}>
       <MotionConfig reducedMotion="user">
         <BrowserRouter>
-          <AppContextProvider>
-            <App />
-          </AppContextProvider>
+          <ThemeProvider>
+            <AppContextProvider>
+              <App />
+            </AppContextProvider>
+          </ThemeProvider>
         </BrowserRouter>
       </MotionConfig>
     </LazyMotion>

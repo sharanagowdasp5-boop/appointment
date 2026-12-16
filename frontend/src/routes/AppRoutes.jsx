@@ -44,6 +44,9 @@ import AdminDoctorSchedules from "../Pages/AdminDoctorSchedules";
 import DoctorSchedulePortal from "../Pages/DoctorSchedulePortal";
 import NurseDashboard from "../Pages/NurseDashboard";
 import NurseEmergencyQueue from "../Pages/NurseEmergencyQueue";
+import IotMonitoringDashboard from "../Pages/IotMonitoringDashboard";
+import DoctorAiWorkspace from "../Pages/DoctorAiWorkspace";
+import GuestBookingPage from "../Pages/GuestBookingPage";
 
 const DoctorDashboard = lazy(() => import("../Pages/DoctorDashboard"));
 
@@ -72,6 +75,10 @@ const pageTitles = {
   assistant: "AI care assistant",
   login: "Sign in",
   beds: "Bed management",
+  "iot-monitoring": "Live IoT monitoring",
+  "guest-booking": "Guest booking & QR pass",
+  "qr-check-in": "QR check-in",
+  doctor: "Doctor workspace",
 };
 
 function PageBreadcrumbs({ pathname }) {
@@ -115,6 +122,7 @@ export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
     "/my-appointment", "/calendar", "/profile", "/medical-records",
     "/nurse/dashboard", "/nurse/appointments", "/nurse/admissions", "/nurse/beds", "/nurse/emergency",
     "/prescriptions", "/payments", "/notifications", "/assistant",
+    "/iot-monitoring", "/doctor/ai-copilot",
   ]);
 
   const moduleShell = (portal, title, description, children, targetId) => (
@@ -171,6 +179,10 @@ export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
           <Route path="/calendar" element={user?.role === "patient" ? <AppointmentCalendar /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />} />
           <Route path="/appointment" element={<Appointment />} />
           <Route path="/appointment/:docId" element={<Appointment />} />
+          <Route path="/guest-booking" element={<GuestBookingPage />} />
+          <Route path="/qr-check-in" element={<GuestBookingPage />} />
+          <Route path="/iot-monitoring" element={<IotMonitoringDashboard />} />
+          <Route path="/doctor/ai-copilot" element={user && (user.role === "doctor" || isAdmin) ? <DoctorAiWorkspace /> : <DoctorAiWorkspace />} />
           <Route path="/my-appointment" element={user?.role === "patient" ? <MyAppointment /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />} />
           <Route path="/medical-records" element={user?.role === "patient" ? <PatientRecords /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />} />
           <Route path="/prescriptions" element={user?.role === "patient" ? <PatientRecords /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />} />

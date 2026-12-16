@@ -2,16 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { API_ORIGIN } from "../api/client";
 
-export default function useAppointmentUpdates(onUpdate, onAvailabilityUpdate) {
+export default function useAppointmentUpdates(onUpdate, onAvailabilityUpdate, customEvents = null) {
   const callbackRef = useRef(onUpdate);
   const availabilityCallbackRef = useRef(onAvailabilityUpdate);
+  const customEventsRef = useRef(customEvents);
   const [connection, setConnection] = useState("connecting");
   callbackRef.current = onUpdate;
   availabilityCallbackRef.current = onAvailabilityUpdate;
+  customEventsRef.current = customEvents;
 
   useEffect(() => {
     let active = true;
-    const token = localStorage.getItem("medibook-token");
+    let token = null;
+    try {
+      token = localStorage.getItem("medibook-token");
+    } catch {
+      token = null;
+    }
     if (!token) {
       setConnection("polling");
       return undefined;
@@ -37,6 +44,19 @@ export default function useAppointmentUpdates(onUpdate, onAvailabilityUpdate) {
     socket.on("appointment:update", refresh);
     socket.on("queue:update", refresh);
     socket.on("availability:update", refreshAvailability);
+
+    const eventNames = [
+      "nurse:request:created",
+      "nurse:request:updated",
+      "nurse:request:escalated",
+      "appointment:assigned",
+    ];
+    for (const eventName of eventNames) {
+      socket.on(eventName, (payload) => {
+        if (!active) return;
+        customEventsRef.current?.[eventName]?.(payload);
+      });
+    }
 
     return () => {
       active = false;
