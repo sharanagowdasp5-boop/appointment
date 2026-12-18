@@ -42,27 +42,17 @@ Administrators can monitor patient-shared emergency request locations on the das
 
    Set it as `MEDICAL_RECORD_ENCRYPTION_KEY`. Back this key up securely; encrypted records cannot be recovered if it is lost.
 
-   From the `backend` directory, seed data if needed and start the API:
+3. Run both development servers from the repository root:
 
    ```powershell
-   cd backend
-   npm run seed
    npm run dev
    ```
 
-   The API listens on `http://localhost:5000`. The seed script creates a local development hospital, departments, sample clinicians, and availability, and refuses to run when `NODE_ENV=production`. Set `DOCTOR_PASSWORD` before seeding if clinician login accounts are needed. Do not use the development seed accounts or sample records in production.
-   To create or reset only the configured Super Admin account without adding sample data, run `npm run seed:admin`. Set `ADMIN_EMAIL` and a password of at least 16 characters containing uppercase, lowercase, a number, and a symbol. The command creates the `super_admin` role, upgrades an existing platform-admin alias, and refuses to change an existing hospital-admin, receptionist, or other non-platform account.
-   To add 10 clearly labeled development doctors, 10 test patient accounts, and sample appointment availability, run `npm run seed:demo`. This command is idempotent and refuses to run with `NODE_ENV=production`. Demo doctors use the bundled local portraits; demo patients receive random, undisclosed passwords and cannot sign in.
+   The frontend listens on `http://localhost:5173` and the API on `http://localhost:5000`. Vite proxies API and Socket.IO requests to the backend. To run either server separately, use `npm run dev:frontend` or `npm run dev:backend`.
 
-3. In another terminal, start the frontend:
-
-   ```powershell
-   npm run dev:frontend
-   ```
-
-   Open `http://localhost:5173`. Vite proxies `/api` to the local API, so no frontend environment file is required for local development. For a separately hosted API, set `VITE_API_URL` in `frontend/.env.local` to its origin, such as `https://medibook-api.onrender.com` (no `/api` suffix).
-
-Run both development servers together from the repository root with `npm run dev`, or start the backend separately with `npm run dev:backend`.
+   Seed development data from the repository root with `npm run seed --workspace=backend`. This creates a local development hospital, departments, sample clinicians, and availability, and refuses to run when `NODE_ENV=production`. Set `DOCTOR_PASSWORD` before seeding if clinician login accounts are needed. Do not use the development seed accounts or sample records in production.
+   To create or reset only the configured Super Admin account without adding sample data, run `npm run seed:admin --workspace=backend`. Set `ADMIN_EMAIL` and a password of at least 16 characters containing uppercase, lowercase, a number, and a symbol. The command creates the `super_admin` role, upgrades an existing platform-admin alias, and refuses to change an existing hospital-admin, receptionist, or other non-platform account.
+   To add 10 clearly labeled development doctors, 10 test patient accounts, and sample appointment availability, run `npm run seed:demo --workspace=backend`. This command is idempotent and refuses to run with `NODE_ENV=production`. Demo doctors use the bundled local portraits; demo patients receive random, undisclosed passwords and cannot sign in.
 
 ## Environment variables
 
@@ -84,7 +74,7 @@ Run both development servers together from the repository root with `npm run dev
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Backend | Optional assistant integration |
 | `VITE_API_URL` | Frontend | Backend origin; blank uses the local Vite proxy |
 
-`backend/.env.example` is a local MongoDB template. Keep real credentials in the ignored `backend/.env` file or deployment environment settings; never commit them.
+`backend/.env.example` and `frontend/.env.example` are templates. Keep real credentials in local ignored `.env` files or deployment environment settings; never commit them.
 
 The Gemini integration reads `GEMINI_API_KEY` and `GEMINI_MODEL` only on the backend. It defaults to `gemini-3.5-flash-lite`; configure the same variables in the Render backend environment and restart/redeploy after changes. If a key has been shared or committed, revoke it and generate a replacement. The backend sends the key in the `x-goog-api-key` header and never returns it to the browser.
 
