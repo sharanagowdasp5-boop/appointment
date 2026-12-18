@@ -29,8 +29,10 @@ const userSchema = new Schema({
   lockedUntil: { type: Date, default: null, select: false },
   lastLoginAt: { type: Date, default: null, select: false },
   tokenVersion: { type: Number, default: 0, select: false },
+  bootstrapKey: { type: String, select: false },
 }, options);
 userSchema.index({ phoneIdentity: 1 }, { unique: true, sparse: true });
+userSchema.index({ bootstrapKey: 1 }, { unique: true, sparse: true });
 userSchema.pre("validate", function updatePhoneIdentity() {
   if (!this.isModified("phone")) return;
   const phoneIdentity = String(this.phone || "").replace(/\D/g, "");

@@ -63,7 +63,7 @@ client.interceptors.request.use((config) => {
 });
 
 client.interceptors.response.use((response) => {
-  if ((response.config.url || "").endsWith("/auth/login")) sessionExpiryNotified = false;
+  if ((response.config.url || "").endsWith("/auth/login") || (response.config.url || "").endsWith("/auth/admin-setup")) sessionExpiryNotified = false;
   return response;
 }, (error) => {
   if (shouldRetry(error)) {
@@ -74,7 +74,9 @@ client.interceptors.response.use((response) => {
   const requestUrl = error.config?.url || "";
   const requestPath = requestUrl.split("?")[0];
   const authorization = error.config?.headers?.Authorization || error.config?.headers?.authorization;
-  const isAuthRequest = requestPath.endsWith("/auth/login") || requestPath.endsWith("/auth/register");
+  const isAuthRequest = requestPath.endsWith("/auth/login")
+    || requestPath.endsWith("/auth/register")
+    || requestPath.endsWith("/auth/admin-setup");
   if (error.response?.status === 401 && authorization && !isAuthRequest && !sessionExpiryNotified) {
     sessionExpiryNotified = true;
     window.dispatchEvent(new Event("medibook:session-expired"));

@@ -110,6 +110,7 @@ export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
   const isAdmin = isAdminRole(user?.role);
   const isPlatformAdmin = isPlatformAdminRole(user?.role);
   const isHospitalAdmin = user?.role === "hospital_admin";
+  const isClinicalStaff = Boolean(user && (isAdmin || isNurse || isReceptionist || user.role === "doctor"));
   const location = useLocation();
   const portalRoutes = new Set([
     "/admin", "/admin/dashboard", "/hospital-admin/dashboard", "/dashboard", "/patient", "/reception", "/beds",
@@ -181,7 +182,7 @@ export default function AppRoutes({ isDoctorDashboard: _isDoctorDashboard }) {
           <Route path="/appointment/:docId" element={<Appointment />} />
           <Route path="/guest-booking" element={<GuestBookingPage />} />
           <Route path="/qr-check-in" element={<GuestBookingPage />} />
-          <Route path="/iot-monitoring" element={<IotMonitoringDashboard />} />
+          <Route path="/iot-monitoring" element={isClinicalStaff ? <IotMonitoringDashboard /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login?mode=admin"} replace state={!user ? { from: "/iot-monitoring" } : undefined} />} />
           <Route path="/doctor/ai-copilot" element={user && (user.role === "doctor" || isAdmin) ? <DoctorAiWorkspace /> : <DoctorAiWorkspace />} />
           <Route path="/my-appointment" element={user?.role === "patient" ? <MyAppointment /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />} />
           <Route path="/medical-records" element={user?.role === "patient" ? <PatientRecords /> : <Navigate to={user ? getRoleDashboard(user.role) : "/login"} replace />} />

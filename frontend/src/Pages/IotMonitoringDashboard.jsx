@@ -36,8 +36,17 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip,
 const CLINICAL_ROLES = ["doctor", "nurse", "hospital_admin", "staff_admin", "admin", "super_admin", "receptionist"];
 
 export default function IotMonitoringDashboard() {
-  const { user, token } = useApp();
+  const { user, token: contextToken } = useApp();
   const isClinicalStaff = Boolean(user && CLINICAL_ROLES.includes(user.role));
+  const authToken = useMemo(() => {
+    if (!isClinicalStaff) return null;
+    if (contextToken) return contextToken;
+    try {
+      return localStorage.getItem("medibook-token");
+    } catch {
+      return null;
+    }
+  }, [contextToken, isClinicalStaff]);
 
   const [devices, setDevices] = useState([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
@@ -75,8 +84,12 @@ export default function IotMonitoringDashboard() {
   }, []);
 
   useEffect(() => {
+    if (!isClinicalStaff) {
+      setLoading(false);
+      return;
+    }
     void loadDashboard();
-  }, [loadDashboard]);
+  }, [isClinicalStaff, loadDashboard]);
 
   useEffect(() => {
     const active = devices.find((d) => d.deviceId === selectedDeviceId);
@@ -86,9 +99,10 @@ export default function IotMonitoringDashboard() {
   }, [devices, selectedDeviceId]);
 
   useEffect(() => {
+    if (!isClinicalStaff || !authToken) return undefined;
     const socketUrl = API_ORIGIN || window.location.origin;
     const socket = io(socketUrl, {
-      auth: token ? { token } : undefined,
+      auth: { token: authToken },
       transports: ["websocket", "polling"],
     });
 
@@ -133,7 +147,7 @@ export default function IotMonitoringDashboard() {
     });
 
     return () => socket.disconnect();
-  }, [token]);
+  }, [authToken, isClinicalStaff]);
 
   const activeDevice = useMemo(
     () => devices.find((d) => d.deviceId === selectedDeviceId) || devices[0] || null,
@@ -257,6 +271,8 @@ export default function IotMonitoringDashboard() {
 
   const activeAlerts = alerts.filter((a) => a.status !== "resolved");
   const occupiedCount = beds.filter((b) => b.occupied).length;
+
+  if (!isClinicalStaff) return null;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-10">

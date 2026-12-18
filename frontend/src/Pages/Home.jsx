@@ -30,6 +30,25 @@ import DoctorCardSkeleton from "../Components/DoctorCardSkeleton";
 import HeroCarousel from "../Components/HeroCarousel";
 
 const MotionLink = motion.create(Link);
+const HERO_EASE = [0.16, 1, 0.3, 1];
+const heroCopyVariants = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.065,
+      delayChildren: 0.04,
+    },
+  },
+};
+const heroItemVariants = {
+  hidden: { opacity: 0, y: 16 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.52, ease: HERO_EASE },
+  },
+};
 const specialtyIcons = [Stethoscope, HeartPulse, Sparkles, Activity, Brain, Baby];
 const specialtyTints = ["mint", "rose", "lilac", "yellow", "blue", "peach"];
 
@@ -196,48 +215,82 @@ export default function Home() {
 
   return (
     <div className="home-page">
-      <section className="hero-panel">
+      <section className="mb-hero" aria-label="Find doctors and hospitals">
+        <div className="mb-hero-ambient" aria-hidden="true" />
+
         <motion.div
-          className="hero-copy"
-          initial={{ opacity: 0.96, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.42, ease: "easeOut" }}
+          className="mb-hero-copy"
+          variants={heroCopyVariants}
+          initial="hidden"
+          animate="visible"
         >
-          <span className="hero-kicker">
-            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-            CONNECTED CARE PLATFORM
-          </span>
-          <h1>Quality healthcare<br />for a healthier <em>life.</em></h1>
-          <p>Find trusted doctors, compare specialties across partner hospitals, and book visits with live slot visibility.</p>
-          <div className="hero-search-tabs" role="group" aria-label="Choose what to search">
-            <button type="button" aria-pressed={searchType === "doctors"} className={searchType === "doctors" ? "active" : ""} onClick={() => setSearchType("doctors")}>Doctors</button>
-            <button type="button" aria-pressed={searchType === "hospitals"} className={searchType === "hospitals" ? "active" : ""} onClick={() => setSearchType("hospitals")}>Hospitals</button>
-          </div>
-          <form className="hero-search" onSubmit={submitSearch}>
-            <Search className="h-4 w-4 text-slate-400 shrink-0" strokeWidth={1.9} aria-hidden="true" />
-            <input
-              aria-label={searchType === "hospitals" ? "Search hospitals by name or city" : "Search doctors by name, specialty, or hospital"}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={searchType === "hospitals" ? "Hospital name or city" : "Doctor, specialty, or hospital"}
-            />
-            <button type="submit" className="button button-primary">
-              <span>{searchType === "hospitals" ? "Find hospitals" : "Find care"}</span>
-              <ArrowRight className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-            </button>
-          </form>
-          <div className="hero-proof">
-            <span className="hero-proof-icon" aria-hidden="true">
+          <motion.span className="mb-hero-kicker" variants={heroItemVariants}>
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+            <span>CONNECTED CARE PLATFORM</span>
+          </motion.span>
+
+          <motion.h1 variants={heroItemVariants}>
+            Quality healthcare<br />for a healthier <em>life.</em>
+          </motion.h1>
+
+          <motion.p className="mb-hero-lead" variants={heroItemVariants}>
+            Find trusted doctors, compare specialties across partner hospitals, and book visits with live slot visibility.
+          </motion.p>
+
+          <motion.div className="mb-hero-search-group" variants={heroItemVariants}>
+            <div className="mb-hero-tabs" role="group" aria-label="Choose what to search">
+              <button
+                type="button"
+                aria-pressed={searchType === "doctors"}
+                className={`mb-hero-tab${searchType === "doctors" ? " is-active" : ""}`}
+                onClick={() => setSearchType("doctors")}
+              >
+                Doctors
+              </button>
+              <button
+                type="button"
+                aria-pressed={searchType === "hospitals"}
+                className={`mb-hero-tab${searchType === "hospitals" ? " is-active" : ""}`}
+                onClick={() => setSearchType("hospitals")}
+              >
+                Hospitals
+              </button>
+            </div>
+
+            <form className="mb-hero-search" onSubmit={submitSearch}>
+              <Search className="mb-hero-search-icon h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+              <input
+                aria-label={searchType === "hospitals" ? "Search hospitals by name or city" : "Search doctors by name, specialty, or hospital"}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={searchType === "hospitals" ? "Hospital name or city" : "Doctor, specialty, or hospital"}
+              />
+              <button type="submit" className="mb-hero-submit">
+                <span>{searchType === "hospitals" ? "Find hospitals" : "Find care"}</span>
+                <ArrowRight className="mb-hero-submit-arrow h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+              </button>
+            </form>
+          </motion.div>
+
+          <motion.div className="mb-hero-proof" variants={heroItemVariants}>
+            <span className="mb-hero-proof-icon" aria-hidden="true">
               <ShieldCheck className="h-4 w-4" strokeWidth={2} />
             </span>
             <p>
               <strong>Verified hospital directory · Instant guest OTP booking</strong>
               <small>Choose a specialist and request an appointment online in under a minute.</small>
             </p>
-          </div>
+          </motion.div>
         </motion.div>
 
-        <HeroCarousel />
+        <motion.div
+          className="mb-hero-media"
+          initial={{ opacity: 0, scale: 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.62, delay: 0.1, ease: HERO_EASE }}
+        >
+          <HeroCarousel />
+        </motion.div>
       </section>
 
       <section className="home-feature-grid" aria-label="Explore MediBook care">

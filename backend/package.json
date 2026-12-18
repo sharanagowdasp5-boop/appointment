@@ -9,6 +9,7 @@
     "seed": "node src/scripts/seed.js",
     "seed:admin": "node src/scripts/seed-admin.js",
     "seed:demo": "node src/scripts/seed-demo-records.js",
+    "seed:raichur": "node src/scripts/seed-raichur.js",
     "test": "node --test"
   },
   "engines": {

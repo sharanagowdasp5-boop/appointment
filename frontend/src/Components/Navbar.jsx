@@ -372,7 +372,6 @@ export default function Navbar({
               { to: "/", label: "Home", end: true },
               { to: "/doctors", label: "Doctors" },
               { to: "/hospitals", label: "Hospitals" },
-              { to: "/iot-monitoring", label: "Live IoT" },
               { to: "/guest-booking", label: "Guest Pass" },
             ].map((item) => (
               <NavLink
@@ -438,7 +437,6 @@ export default function Navbar({
             { to: "/", label: "Home", end: true },
             { to: "/doctors", label: "Find Doctors" },
             { to: "/hospitals", label: "Partner Hospitals" },
-            { to: "/iot-monitoring", label: "Live IoT Monitoring" },
             { to: "/guest-booking", label: "Guest OTP & QR Pass" },
             { to: "/about", label: "About Us" },
             { to: "/contact", label: "Contact Support" },

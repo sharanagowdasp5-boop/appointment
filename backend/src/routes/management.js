@@ -1,5 +1,10 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+import mongoose from "mongoose";
+import { z } from "zod";
+import { AuditLog, User } from "../models/index.js";
 import { AppError, asyncHandler, authorize, requireAuth, validate } from "../middleware/index.js";
+import { isValidSamplePassword, SAMPLE_PASSWORD_MESSAGE, seedRaichurSampleNetwork } from "../services/raichur-seed.js";
 import { canAccessAdminRoute } from "../helpers/role-access.js";
 import { getAdminRoutePermission } from "../constants/permissions.js";
 import { userHasPermission } from "../helpers/permissions.js";
@@ -172,5 +177,54 @@ adminRouter.patch("/doctors/:id/approval", validate(managementRequestSchema14), 
 
 adminRouter.patch("/doctors/:id", validate(managementRequestSchema15), asyncHandler(managementHandler37));
 adminRouter.delete("/doctors/:id", asyncHandler(managementHandler42));
+
+const seedSampleNetworkLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+});
+
+const seedSampleNetworkSchema = z.object({
+  password: z.string()
+    .min(12, SAMPLE_PASSWORD_MESSAGE)
+    .max(128, "Password must be 128 characters or fewer.")
+    .refine(isValidSamplePassword, SAMPLE_PASSWORD_MESSAGE),
+  confirm: z.literal(true, { message: "Confirm before loading sample hospitals and accounts." }),
+}).strict();
+
+adminRouter.post(
+  "/seed-sample-network",
+  authorize("staff_admin", "admin", "super_admin"),
+  seedSampleNetworkLimit,
+  validate(seedSampleNetworkSchema),
+  asyncHandler(async (request, response) => {
+    if (mongoose.connection.readyState !== 1 && !User.findOne?.mock) {
+      throw new AppError(503, "Database connection is required before loading sample records.");
+    }
+    let result;
+    try {
+      result = await seedRaichurSampleNetwork({ initialPassword: request.body.password });
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("already exists with role")) {
+        throw new AppError(409, error.message);
+      }
+      throw error;
+    }
+    if (mongoose.connection.readyState === 1 || AuditLog.create?.mock) {
+      await AuditLog.create({
+        actor: request.user._id,
+        action: "admin.sample_network_seeded",
+        resourceType: "Hospital",
+        metadata: { dataset: "raichur-sample-network", summary: result.summary },
+      });
+    }
+    return response.status(201).json({
+      success: true,
+      message: "Raichur sample hospitals and user accounts are ready.",
+      ...result,
+    });
+  }),
+);
 
 export { doctorsRouter, hospitalsRouter };

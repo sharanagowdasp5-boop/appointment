@@ -57,3 +57,24 @@ export const activateHospitalAdminSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   phone: phone.optional(),
 }).strict();
+
+export const STRONG_ADMIN_PASSWORD_MESSAGE = "Password must be at least 16 characters and include uppercase, lowercase, a number, and a symbol.";
+
+export function isStrongAdminPassword(password) {
+  return typeof password === "string"
+    && password.length >= 16
+    && password.length <= 128
+    && /[a-z]/.test(password)
+    && /[A-Z]/.test(password)
+    && /\d/.test(password)
+    && /[^A-Za-z0-9]/.test(password);
+}
+
+export const bootstrapSuperAdminSchema = z.object({
+  name: z.string().trim().min(2, "Enter a full name of at least 2 characters.").max(80),
+  email: credentials.shape.email,
+  password: z.string()
+    .min(16, STRONG_ADMIN_PASSWORD_MESSAGE)
+    .max(128, "Password must be 128 characters or fewer.")
+    .refine(isStrongAdminPassword, STRONG_ADMIN_PASSWORD_MESSAGE),
+}).strict();

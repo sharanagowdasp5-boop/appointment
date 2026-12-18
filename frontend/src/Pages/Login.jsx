@@ -120,6 +120,18 @@ function formatLockRemaining(seconds) {
     : `${hours} hour${hours === 1 ? "" : "s"}`;
 }
 
+const STRONG_ADMIN_PASSWORD_MESSAGE = "Password must be at least 16 characters and include uppercase, lowercase, a number, and a symbol.";
+
+function isStrongAdminPassword(password) {
+  return typeof password === "string"
+    && password.length >= 16
+    && password.length <= 128
+    && /[a-z]/.test(password)
+    && /[A-Z]/.test(password)
+    && /\d/.test(password)
+    && /[^A-Za-z0-9]/.test(password);
+}
+
 const inputBaseClass = "mt-1.5 w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-blue-500";
 const labelBaseClass = "block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300";
 
@@ -154,14 +166,20 @@ export default function Login() {
   const [doctorImageFile, setDoctorImageFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [canBootstrapAdmin, setCanBootstrapAdmin] = useState(false);
+  const [preferAdminSignIn, setPreferAdminSignIn] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState("");
   const { setUser } = useApp();
   const navigate = useNavigate();
+  const isAdminBootstrap = !isRegister && isStaffLogin && staffPortalRole === "super_admin" && canBootstrapAdmin && !preferAdminSignIn;
 
   const toggleMode = () => {
     const nextIsRegister = !isRegister;
     setIsRegister(nextIsRegister);
     setIsStaffLogin(false);
     setIsStaffRegistration(false);
+    setPreferAdminSignIn(false);
+    setConfirmPassword("");
     setSearchParams(nextIsRegister ? { mode: "register" } : {});
     setError("");
     setShowPassword(false);
@@ -172,6 +190,8 @@ export default function Login() {
     setIsStaffLogin(staffPortal);
     setIsRegister(false);
     setIsStaffRegistration(false);
+    setPreferAdminSignIn(false);
+    setConfirmPassword("");
     setSearchParams(staffPortal ? { mode: "admin" } : {});
     setError("");
     setShowPassword(false);
@@ -181,6 +201,8 @@ export default function Login() {
   const showLoginForm = () => {
     setIsRegister(false);
     setIsStaffRegistration(false);
+    setPreferAdminSignIn(false);
+    setConfirmPassword("");
     setSearchParams(isStaffLogin ? { mode: "admin" } : {});
     setError("");
   };
@@ -189,6 +211,8 @@ export default function Login() {
     setIsStaffLogin(false);
     setIsRegister(true);
     setIsStaffRegistration(false);
+    setPreferAdminSignIn(false);
+    setConfirmPassword("");
     setForm((current) => ({ ...current, role: "patient" }));
     setSearchParams({ mode: "register" });
     setError("");
@@ -200,6 +224,8 @@ export default function Login() {
     setIsStaffLogin(false);
     setIsRegister(true);
     setIsStaffRegistration(true);
+    setPreferAdminSignIn(false);
+    setConfirmPassword("");
     setStaffRegistrationRole("doctor");
     setForm((current) => ({ ...current, role: "doctor" }));
     setSearchParams({ mode: "staff-register" });
@@ -221,6 +247,19 @@ export default function Login() {
       .catch((requestError) => { if (active) setSpecializationError(requestError.message); });
     return () => { active = false; };
   }, [isRegister, form.role]);
+
+  useEffect(() => {
+    if (!isStaffLogin || isRegister) return undefined;
+    let active = true;
+    api("/auth/admin-setup-status")
+      .then((data) => {
+        if (active) setCanBootstrapAdmin(Boolean(data?.canBootstrap));
+      })
+      .catch(() => {
+        if (active) setCanBootstrapAdmin(false);
+      });
+    return () => { active = false; };
+  }, [isStaffLogin, isRegister]);
 
   const update = (event) => {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
@@ -251,60 +290,100 @@ export default function Login() {
       setError("Select your staff role (Doctor, Nurse, Receptionist, or Admin) to continue.");
       return;
     }
+    if (isAdminBootstrap) {
+      if (form.name.trim().length < 2) {
+        setError("Enter a full name of at least 2 characters.");
+        return;
+      }
+      if (!isStrongAdminPassword(form.password)) {
+        setError(STRONG_ADMIN_PASSWORD_MESSAGE);
+        return;
+      }
+      if (form.password !== confirmPassword) {
+        setError("Passwords do not match.");
+        return;
+      }
+    }
     setError("");
     setLoading(true);
     try {
-      const payload = isRegister
-        ? {
-          role: form.role,
-          name: form.name,
+      let endpoint = `/auth/${isRegister ? "register" : "login"}`;
+      let body;
+      if (isAdminBootstrap) {
+        endpoint = "/auth/admin-setup";
+        body = JSON.stringify({
+          name: form.name.trim(),
           email: form.email,
           password: form.password,
-          phone: `${phoneCountries.find((country) => country.iso === phoneCountry)?.dialCode || "+91"} ${form.phone.trim()}`,
-          ...(form.role === "patient"
-            ? { age: form.age, gender: form.gender }
-            : {
-              speciality: form.speciality,
-              degree: form.degree,
-              experience: form.experience,
-              fees: form.fees,
-              licenseNumber: form.licenseNumber,
-            }),
+        });
+      } else {
+        const payload = isRegister
+          ? {
+            role: form.role,
+            name: form.name,
+            email: form.email,
+            password: form.password,
+            phone: `${phoneCountries.find((country) => country.iso === phoneCountry)?.dialCode || "+91"} ${form.phone.trim()}`,
+            ...(form.role === "patient"
+              ? { age: form.age, gender: form.gender }
+              : {
+                speciality: form.speciality,
+                degree: form.degree,
+                experience: form.experience,
+                fees: form.fees,
+                licenseNumber: form.licenseNumber,
+              }),
+          }
+          : {
+            email: form.email,
+            password: form.password,
+            portalRole: isStaffLogin ? staffPortalRole : "patient",
+            ...(isStaffLogin && staffPortalRole === "receptionist" ? { shiftStartTime } : {}),
+          };
+        body = JSON.stringify(payload);
+        if (isRegister && form.role === "doctor" && doctorImageFile) {
+          const registration = new FormData();
+          Object.entries(payload).forEach(([key, value]) => registration.append(key, value));
+          registration.append("image", doctorImageFile);
+          body = registration;
         }
-        : {
-          email: form.email,
-          password: form.password,
-          portalRole: isStaffLogin ? staffPortalRole : "patient",
-          ...(isStaffLogin && staffPortalRole === "receptionist" ? { shiftStartTime } : {}),
-        };
-      let body = JSON.stringify(payload);
-      if (isRegister && form.role === "doctor" && doctorImageFile) {
-        const registration = new FormData();
-        Object.entries(payload).forEach(([key, value]) => registration.append(key, value));
-        registration.append("image", doctorImageFile);
-        body = registration;
       }
-      const { token, user } = await api(`/auth/${isRegister ? "register" : "login"}`, { method: "POST", body });
+      const { token, user } = await api(endpoint, { method: "POST", body });
       const role = normalizeUserRole(user?.role);
       if (!role) {
         throw new Error("Your account has an unrecognized role. Contact an administrator.");
       }
       const authenticatedUser = { ...user, role };
-      if (!isRegister && !isStaffRoleAllowedForPortal(role, isStaffLogin ? staffPortalRole : "patient")) {
+      if (!isRegister && !isAdminBootstrap && !isStaffRoleAllowedForPortal(role, isStaffLogin ? staffPortalRole : "patient")) {
         const roleLabel = role.replaceAll("_", " ");
         const portalLabel = isStaffLogin
           ? STAFF_LOGIN_OPTIONS.find((option) => option.value === staffPortalRole)?.label || "selected staff"
           : "Patient";
         throw new Error(`Your account is registered as ${roleLabel}; select the ${portalLabel} portal.`);
       }
-      localStorage.setItem("medibook-token", token);
-      localStorage.setItem("medibook-user", JSON.stringify(authenticatedUser));
+      if (isAdminBootstrap) {
+        setCanBootstrapAdmin(false);
+        setConfirmPassword("");
+      }
+      try {
+        localStorage.setItem("medibook-token", token);
+        localStorage.setItem("medibook-user", JSON.stringify(authenticatedUser));
+      } catch {
+        // Ignore storage access restrictions in embedded previews
+      }
       setUser(authenticatedUser);
       navigate(getLoginDestination(role, {
         requestedPath: location.state?.from,
         staffLogin: isStaffLogin,
       }), { replace: true, state: location.state?.fromState });
     } catch (requestError) {
+      if (isAdminBootstrap && requestError.status === 403) {
+        setCanBootstrapAdmin(false);
+        setPreferAdminSignIn(true);
+        setConfirmPassword("");
+        setError("Initial Super Admin setup has already been completed. Sign in with your existing credentials.");
+        return;
+      }
       const retryAfterSeconds = requestError.status === 423
         ? Number(requestError.details?.retryAfterSeconds)
         : 0;
@@ -350,6 +429,16 @@ export default function Login() {
       };
     }
     if (isStaffLogin) {
+      if (isAdminBootstrap) {
+        return {
+          title: "First-time Super Admin setup",
+          items: [
+            "No Super Admin account exists in this database yet. Create the initial account below.",
+            STRONG_ADMIN_PASSWORD_MESSAGE,
+            "This one-time setup locks permanently as soon as the first Super Admin account is created.",
+          ],
+        };
+      }
       return {
         title: selectedStaffInfo ? `${selectedStaffInfo.title} sign-in checklist` : "What hospital staff need to sign in",
         items: selectedStaffInfo
@@ -643,6 +732,8 @@ export default function Login() {
                               aria-pressed={selected}
                               onClick={() => {
                                 setStaffPortalRole(option.value);
+                                setPreferAdminSignIn(false);
+                                setConfirmPassword("");
                                 setError("");
                                 if (option.value !== "receptionist") setShiftStartTime("");
                               }}
@@ -659,7 +750,9 @@ export default function Login() {
                               </span>
                               <span className="min-w-0">
                                 <strong className="block text-sm font-semibold text-slate-900 dark:text-white">{option.label}</strong>
-                                <small className="block text-xs text-slate-500 dark:text-slate-400 leading-snug">{detail.subtitle}</small>
+                                <small className="block text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                                  {option.value === "super_admin" && canBootstrapAdmin ? "First-time setup available" : detail.subtitle}
+                                </small>
                               </span>
                             </button>
                           );
@@ -686,7 +779,51 @@ export default function Login() {
                           </p>
                         </div>
                       )}
+
+                      {isAdminBootstrap && (
+                        <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 dark:border-blue-900/50 dark:bg-blue-950/35">
+                          <div className="flex items-start gap-2.5">
+                            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                            <div className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                              <strong className="block text-sm font-semibold text-slate-900 dark:text-white">
+                                Create the first Super Admin account
+                              </strong>
+                              <p className="mt-1">
+                                No Super Admin exists yet in the connected database. Enter your details below to create the initial administrator account. This setup closes permanently after completion.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPreferAdminSignIn(true);
+                                  setConfirmPassword("");
+                                  setError("");
+                                }}
+                                className="mt-2 font-semibold text-blue-700 hover:underline dark:text-blue-300"
+                              >
+                                Already have an account? Sign in instead
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
+                  )}
+
+                  {isAdminBootstrap && (
+                    <label className={labelBaseClass}>
+                      Full name
+                      <input
+                        name="name"
+                        value={form.name}
+                        onChange={update}
+                        placeholder="e.g. MediBook Administrator"
+                        autoComplete="name"
+                        minLength={2}
+                        maxLength={80}
+                        className={inputBaseClass}
+                        required
+                      />
+                    </label>
                   )}
 
                   {isRegister && (
@@ -828,9 +965,9 @@ export default function Login() {
                         type={showPassword ? "text" : "password"}
                         value={form.password}
                         onChange={update}
-                        placeholder="Enter your password (8+ characters)"
-                        autoComplete={isRegister ? "new-password" : "current-password"}
-                        minLength={8}
+                        placeholder={isAdminBootstrap ? "Create a strong password (16+ characters)" : "Enter your password (8+ characters)"}
+                        autoComplete={isRegister || isAdminBootstrap ? "new-password" : "current-password"}
+                        minLength={isAdminBootstrap ? 16 : 8}
                         className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white py-2.5 pl-3.5 pr-16 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                         required
                       />
@@ -847,11 +984,46 @@ export default function Login() {
                     </div>
                   </label>
 
-                  {!isRegister && (
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        {isStaffLogin ? "Need staff access? Contact your administrator." : "Forgot your password?"}
-                      </span>
+                  {isAdminBootstrap && (
+                    <>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {STRONG_ADMIN_PASSWORD_MESSAGE}
+                      </p>
+                      <label className={labelBaseClass}>
+                        Confirm password
+                        <input
+                          name="confirmPassword"
+                          type={showPassword ? "text" : "password"}
+                          value={confirmPassword}
+                          onChange={(event) => setConfirmPassword(event.target.value)}
+                          placeholder="Re-enter your password"
+                          autoComplete="new-password"
+                          minLength={16}
+                          className={inputBaseClass}
+                          required
+                        />
+                      </label>
+                    </>
+                  )}
+
+                  {!isRegister && !isAdminBootstrap && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      {preferAdminSignIn && canBootstrapAdmin && staffPortalRole === "super_admin" ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreferAdminSignIn(false);
+                            setError("");
+                          }}
+                          className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                        >
+                          No Super Admin yet? Open first-time setup
+                        </button>
+                      ) : (
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {isStaffLogin ? "Need staff access? Contact your administrator." : "Forgot your password?"}
+                        </span>
+                      )}
                       <Link to="/contact" className="font-semibold text-blue-600 hover:underline dark:text-blue-400 whitespace-nowrap">
                         Contact support
                       </Link>
@@ -873,11 +1045,11 @@ export default function Login() {
                     {loading ? (
                       <>
                         <span className="button-spinner" aria-hidden="true" />
-                        <span>{isRegister ? "Creating account…" : "Signing in…"}</span>
+                        <span>{isAdminBootstrap ? "Creating Super Admin…" : isRegister ? "Creating account…" : "Signing in…"}</span>
                       </>
                     ) : (
                       <>
-                        <span>{isRegister ? (form.role === "doctor" ? "Submit for review" : "Create account") : "Sign in"}</span>
+                        <span>{isAdminBootstrap ? "Create Super Admin account" : isRegister ? (form.role === "doctor" ? "Submit for review" : "Create account") : "Sign in"}</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
                       </>
                     )}

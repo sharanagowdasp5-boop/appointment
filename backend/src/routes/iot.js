@@ -1,7 +1,6 @@
+import { timingSafeEqual } from "node:crypto";
 import { Router } from "express";
-import jwt from "jsonwebtoken";
 import { z } from "zod";
-import { User } from "../models/index.js";
 import { AppError, asyncHandler, authorize, requireAuth, validate } from "../middleware/index.js";
 import {
   getAllDevices,
@@ -27,22 +26,30 @@ import {
 const router = Router();
 const STAFF_ROLES = ["doctor", "nurse", "hospital_admin", "staff_admin", "admin", "super_admin", "receptionist"];
 
-async function resolveOptionalUser(request) {
-  const token = request.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!token) return null;
-  try {
-    const claims = jwt.verify(token, process.env.JWT_SECRET);
-    if (!claims?.sub) return null;
-    try {
-      const user = await User.findById(claims.sub).select("name role hospital isActive");
-      if (user && user.isActive) return user;
-    } catch {
-      return { _id: claims.sub, role: claims.role || "patient", name: claims.name || "User" };
-    }
-    return { _id: claims.sub, role: claims.role || "patient", name: claims.name || "User" };
-  } catch {
-    return null;
+function hasValidIngestKey(providedKey) {
+  const configuredKey = process.env.IOT_INGEST_KEY?.trim();
+  const candidateKey = typeof providedKey === "string" ? providedKey.trim() : "";
+  if (!configuredKey || !candidateKey) return false;
+  const expected = Buffer.from(configuredKey, "utf8");
+  const actual = Buffer.from(candidateKey, "utf8");
+  if (expected.length !== actual.length) return false;
+  return timingSafeEqual(expected, actual);
+}
+
+function requireTelemetryAccess(request, response, next) {
+  if (hasValidIngestKey(request.get("x-iot-device-key"))) {
+    request.iotDeviceAuthenticated = true;
+    return next();
   }
+  return requireAuth(request, response, (authError) => {
+    if (authError) {
+      return next(new AppError(401, "Valid IoT device key or clinical staff authentication is required."));
+    }
+    if (!request.user || !STAFF_ROLES.includes(request.user.role)) {
+      return next(new AppError(403, "Clinical staff authentication is required to submit telemetry."));
+    }
+    return next();
+  });
 }
 
 const thresholdSchema = z.object({
@@ -66,14 +73,8 @@ const alertResolveSchema = z.object({
   resolutionNote: z.string().trim().max(500).optional(),
 });
 
-router.get("/dashboard", asyncHandler(async (request, response) => {
-  const viewer = await resolveOptionalUser(request);
-  const canViewClinicalNames = Boolean(viewer && STAFF_ROLES.includes(viewer.role));
-
-  const devices = getAllDevices().map((device) => ({
-    ...device,
-    patientName: canViewClinicalNames ? device.patientName : "Protected Patient",
-  }));
+router.get("/dashboard", requireAuth, authorize(...STAFF_ROLES), asyncHandler(async (_request, response) => {
+  const devices = getAllDevices();
 
   const readingsByDevice = {};
   for (const device of devices) {
@@ -90,31 +91,15 @@ router.get("/dashboard", asyncHandler(async (request, response) => {
   });
 }));
 
-router.post("/telemetry", asyncHandler(async (request, response) => {
-  const configuredIngestKey = process.env.IOT_INGEST_KEY?.trim();
-  const providedIngestKey = request.get("x-iot-device-key")?.trim();
-
-  let authorized = Boolean(configuredIngestKey && providedIngestKey && configuredIngestKey === providedIngestKey);
-  if (!authorized) {
-    const user = await resolveOptionalUser(request);
-    if (user && STAFF_ROLES.includes(user.role)) {
-      authorized = true;
-    }
-  }
-  if (!authorized) {
-    throw new AppError(401, "Valid IoT device key or clinical staff authentication is required.");
-  }
+router.post("/telemetry", requireTelemetryAccess, asyncHandler(async (request, response) => {
+  const dataSource = request.iotDeviceAuthenticated ? "esp32_mqtt" : "simulated";
 
   if (typeof request.body?.occupied === "boolean" && request.body?.bedNumber) {
-    const bed = await processSmartBedTelemetry(request.body, {
-      dataSource: providedIngestKey ? "esp32_mqtt" : "simulated",
-    });
+    const bed = await processSmartBedTelemetry(request.body, { dataSource });
     return response.status(202).json({ success: true, bed });
   }
 
-  const result = await processVitalsTelemetry(request.body, {
-    dataSource: providedIngestKey ? "esp32_mqtt" : "simulated",
-  });
+  const result = await processVitalsTelemetry(request.body, { dataSource });
   return response.status(202).json({ success: true, ...result });
 }));
 

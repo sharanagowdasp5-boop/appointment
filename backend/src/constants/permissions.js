@@ -139,6 +139,7 @@ const adminRoutePermissions = [
   ["PUT", /^\/permission-policies\/[^/]+\/?$/, "permissions.edit"],
   ["GET", new RegExp(`^/users/${objectIdPattern}/permissions/?$`, "i"), "staff.view"],
   ["PUT", new RegExp(`^/users/${objectIdPattern}/permissions/?$`, "i"), "staff.edit"],
+  ["POST", /^\/seed-sample-network\/?$/, "settings.create"],
 ];
 
 export const CONFIGURABLE_ROLE_PERMISSION_CEILINGS = Object.freeze({

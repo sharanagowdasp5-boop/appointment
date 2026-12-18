@@ -68,7 +68,7 @@ Administrators can monitor patient-shared emergency request locations on the das
 | Variable | Service | Description |
 | --- | --- | --- |
 | `MONGODB_URI` | Backend | MongoDB connection string |
-| `DB_NAME` | Backend | Optional MongoDB database name override, useful when the URI has no database path |
+| `DB_NAME` | Backend | Optional MongoDB database name override; defaults to `medibook` when omitted from both `DB_NAME` and `MONGODB_URI` |
 | `JWT_SECRET` | Backend | Random signing key (32+ characters) |
 | `JWT_EXPIRES_IN` | Backend | JWT lifetime; defaults to `1d` |
 | `CLIENT_ORIGIN` | Backend | Exact comma-separated frontend origins |
@@ -223,7 +223,7 @@ The backend tests cover model/index constraints, registration validation, appoin
    - Runtime: Node
    - Build command: `npm ci --omit=dev`
    - Start command: `npm start`
-   - Add `MONGODB_URI`, `JWT_SECRET`, `NODE_ENV=production`, `CLIENT_ORIGIN`, and any required integration credentials as environment variables. Set `DB_NAME` only if the database name is not already in the URI. To provision the Super Admin, also add `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run seed:admin` once from the Render Shell. Do not add the seed command to the service start command because it resets the password and invalidates existing sessions each time it runs.
+   - Add `MONGODB_URI`, `JWT_SECRET`, `NODE_ENV=production`, `CLIENT_ORIGIN`, and any required integration credentials as environment variables. Set `DB_NAME` (for example `medibook`, which is also the default when the URI has no database path) only if you want to override the database name. To provision the Super Admin, also add `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run seed:admin` once from the Render Shell. Do not add the seed command to the service start command because it resets the password and invalidates existing sessions each time it runs.
 4. Create a Render **Static Site** connected to the same repository:
    - Root directory: `frontend`
    - Build command: `npm ci --include=dev && npm run build`

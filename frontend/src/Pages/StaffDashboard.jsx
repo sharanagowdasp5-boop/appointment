@@ -5,6 +5,7 @@ import { useApp } from "../contexts/AppContext";
 import useAppointmentUpdates from "../hooks/useAppointmentUpdates";
 import DepartmentManagement from "../Components/DepartmentManagement.jsx";
 import SmartHospitalOverviewWidget from "../Components/SmartHospitalOverviewWidget.jsx";
+import RaichurSampleSeedCard from "../Components/RaichurSampleSeedCard.jsx";
 
 const AdminEmergencyPanel = lazy(() => import("../Components/AdminEmergencyPanel.jsx"));
 
@@ -858,6 +859,7 @@ export default function StaffDashboard() {
       {error && <div className="inline-error error-banner" role="alert">{error}</div>}
       {notice && <div className="success-banner" role="status"><span>✓</span>{notice}<button onClick={() => setNotice("")} aria-label="Dismiss">×</button></div>}
       {isAdmin && <SmartHospitalOverviewWidget />}
+      {canCreateHospitalAdmin && <RaichurSampleSeedCard onSeeded={() => void refresh()} />}
       {isAdmin ? (
         <>
           <div className="admin-dashboard-metrics" id="admin-overview">

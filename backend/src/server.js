@@ -14,6 +14,7 @@ import mongoose from "mongoose";
 import { rateLimit } from "express-rate-limit";
 import { connectDB } from "./config/database.js";
 import { User } from "./models/index.js";
+import { ensureInitialEnvSuperAdmin } from "./controllers/auth.js";
 import authRouter from "./routes/auth.js";
 import doctorsRouter, { hospitalsRouter } from "./routes/doctors.js";
 import appointmentsRouter, { notificationsRouter } from "./routes/appointments.js";
@@ -161,7 +162,9 @@ io.use(async (socket, next) => {
 });
 io.on("connection", (socket) => {
   socket.join(socket.user.sub);
-  socket.join("iot-monitoring");
+  if (["doctor", "nurse", "receptionist", "staff_admin", "admin", "super_admin", "hospital_admin"].includes(socket.user.role)) {
+    socket.join("iot-monitoring");
+  }
   if (socket.user.role !== "guest") {
     socket.join("availability");
   }
@@ -283,13 +286,28 @@ const port = Number(process.env.PORT) || 3000;
 
 const startServer = async () => {
   try {
-    const connected = await connectDB();
-    if (connected) {
+    let postConnectRan = false;
+    const runPostConnectSetup = async () => {
+      if (postConnectRan) return;
+      postConnectRan = true;
       try {
         await Promise.all(Object.values(mongoose.models).map((registeredModel) => registeredModel.createIndexes()));
       } catch (indexError) {
         console.warn("Could not ensure MongoDB indexes:", indexError instanceof Error ? indexError.message : "Unknown error");
       }
+      try {
+        await ensureInitialEnvSuperAdmin();
+      } catch (bootstrapError) {
+        console.warn("Could not provision initial Super Admin:", bootstrapError instanceof Error ? bootstrapError.message : "Unknown error");
+      }
+    };
+    const connected = await connectDB();
+    if (connected) {
+      await runPostConnectSetup();
+    } else {
+      mongoose.connection.once("connected", () => {
+        void runPostConnectSetup();
+      });
     }
     httpServer.on("error", (error) => {
       console.error("API server listen error:", error.code || error.message);

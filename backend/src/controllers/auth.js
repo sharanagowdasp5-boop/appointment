@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import { AuditLog, Doctor, Hospital, Patient, ReceptionistAttendance, User } from "../models/index.js";
 import { AppError, asyncHandler, requireAuth, validate } from "../middleware/index.js";
 import { receiveDoctorImage, uploadDoctorImage } from "../services/doctor-images.js";
+import { bootstrapSuperAdminSchema, isStrongAdminPassword, STRONG_ADMIN_PASSWORD_MESSAGE } from "../validators/auth.js";
 
 const canonicalRoles = Object.freeze({
   patient: "patient",
@@ -35,10 +36,14 @@ const ROLE_LABELS = Object.freeze({
   hospital_admin: "Hospital Admin",
   super_admin: "Super Admin",
 });
+const PLATFORM_ADMIN_ROLES = Object.freeze(["staff_admin", "admin", "super_admin"]);
+const INITIAL_SUPER_ADMIN_BOOTSTRAP_KEY = "initial-super-admin";
+const ADMIN_BOOTSTRAP_UNAVAILABLE_MESSAGE = "Initial Super Admin setup is no longer available.";
 const ADMIN_ROLES = ["staff_admin", "admin", "super_admin", "hospital_admin", "receptionist", "nurse"];
 const DEFAULT_LOGIN_MAX_FAILED_ATTEMPTS = 5;
 const DEFAULT_LOGIN_LOCK_DURATION_MINUTES = 15;
 const MAX_LOGIN_LOCK_DURATION_MINUTES = Math.floor(Number.MAX_SAFE_INTEGER / 60_000);
+let adminBootstrapInFlight = false;
 
 export function readPositiveIntegerSetting(name, fallback, max = Number.MAX_SAFE_INTEGER) {
   const rawValue = process.env[name];
@@ -384,4 +389,164 @@ export async function activateHospitalAdmin(request, response) {
       isActive: hospital.isActive,
     },
   });
+}
+
+function isEnvAdminConfigured() {
+  return Boolean(process.env.ADMIN_EMAIL?.trim() && process.env.ADMIN_PASSWORD);
+}
+
+function isUserStoreReady() {
+  return mongoose.connection.readyState === 1 || Boolean(User.exists?.mock);
+}
+
+async function hasExistingPlatformAdmin() {
+  return Boolean(await User.exists({ role: { $in: PLATFORM_ADMIN_ROLES } }));
+}
+
+export async function getAdminBootstrapStatus(_request, response) {
+  response.set("Cache-Control", "no-store");
+  if (isEnvAdminConfigured() || !isUserStoreReady()) {
+    return response.json({ canBootstrap: false });
+  }
+  const canBootstrap = !(await hasExistingPlatformAdmin());
+  return response.json({ canBootstrap });
+}
+
+export async function ensureAdminBootstrapAllowed(_request, _response, next) {
+  if (isEnvAdminConfigured()) {
+    throw new AppError(403, ADMIN_BOOTSTRAP_UNAVAILABLE_MESSAGE);
+  }
+  if (!isUserStoreReady()) {
+    throw new AppError(503, "Database connection is required before creating the initial Super Admin account.");
+  }
+  if (await hasExistingPlatformAdmin()) {
+    throw new AppError(403, ADMIN_BOOTSTRAP_UNAVAILABLE_MESSAGE);
+  }
+  return next();
+}
+
+export async function bootstrapSuperAdmin(request, response) {
+  response.set("Cache-Control", "no-store");
+  if (isEnvAdminConfigured()) {
+    throw new AppError(403, ADMIN_BOOTSTRAP_UNAVAILABLE_MESSAGE);
+  }
+  if (!isUserStoreReady()) {
+    throw new AppError(503, "Database connection is required before creating the initial Super Admin account.");
+  }
+  if (adminBootstrapInFlight) {
+    throw new AppError(403, ADMIN_BOOTSTRAP_UNAVAILABLE_MESSAGE);
+  }
+
+  adminBootstrapInFlight = true;
+  let createdUser = null;
+  try {
+    if (await hasExistingPlatformAdmin()) {
+      throw new AppError(403, ADMIN_BOOTSTRAP_UNAVAILABLE_MESSAGE);
+    }
+
+    const { name, email, password } = request.body;
+    if (await User.exists({ email })) {
+      throw new AppError(409, "An account with this email already exists.");
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const now = new Date();
+    try {
+      createdUser = await User.create({
+        name,
+        email,
+        passwordHash,
+        role: "super_admin",
+        isActive: true,
+        accountStatus: "active",
+        activatedAt: now,
+        lastLoginAt: now,
+        bootstrapKey: INITIAL_SUPER_ADMIN_BOOTSTRAP_KEY,
+      });
+    } catch (error) {
+      if (error?.code === 11000 && error?.keyPattern?.bootstrapKey) {
+        throw new AppError(403, ADMIN_BOOTSTRAP_UNAVAILABLE_MESSAGE);
+      }
+      if (error?.code === 11000 && error?.keyPattern?.email) {
+        throw new AppError(409, "An account with this email already exists.");
+      }
+      throw error;
+    }
+
+    if (typeof User.countDocuments === "function" && (mongoose.connection.readyState === 1 || User.countDocuments?.mock)) {
+      const platformAdminCount = await User.countDocuments({ role: { $in: PLATFORM_ADMIN_ROLES } });
+      if (platformAdminCount > 1) {
+        await User.deleteOne({ _id: createdUser._id });
+        createdUser = null;
+        throw new AppError(403, ADMIN_BOOTSTRAP_UNAVAILABLE_MESSAGE);
+      }
+    }
+
+    if (mongoose.connection.readyState === 1 || AuditLog.create?.mock) {
+      await AuditLog.create({
+        actor: createdUser._id,
+        action: "auth.super_admin_bootstrapped",
+        resourceType: "User",
+        resourceId: createdUser._id,
+        metadata: { userId: createdUser._id.toString() },
+      });
+    }
+
+    return response.status(201).json({
+      success: true,
+      message: "Initial Super Admin account created.",
+      token: issueToken(createdUser),
+      user: publicUser(createdUser),
+    });
+  } finally {
+    adminBootstrapInFlight = false;
+  }
+}
+
+export async function ensureInitialEnvSuperAdmin() {
+  if (!isEnvAdminConfigured() || !isUserStoreReady()) {
+    return { status: "skipped_unconfigured" };
+  }
+  if (await hasExistingPlatformAdmin()) {
+    return { status: "skipped_exists" };
+  }
+
+  const parsedEmail = bootstrapSuperAdminSchema.shape.email.safeParse(process.env.ADMIN_EMAIL);
+  const password = process.env.ADMIN_PASSWORD;
+  if (!parsedEmail.success || !isStrongAdminPassword(password)) {
+    console.warn(`Skipping initial Super Admin provisioning from environment variables: provide a valid ADMIN_EMAIL and ADMIN_PASSWORD (${STRONG_ADMIN_PASSWORD_MESSAGE})`);
+    return { status: "invalid_config" };
+  }
+
+  const email = parsedEmail.data;
+  if (await User.exists({ email })) {
+    console.warn("Skipping initial Super Admin provisioning: configured ADMIN_EMAIL belongs to an existing account.");
+    return { status: "email_conflict" };
+  }
+
+  const rawName = process.env.ADMIN_NAME?.trim() || "MediBook Super Admin";
+  const name = rawName.length >= 2 && rawName.length <= 80 ? rawName : "MediBook Super Admin";
+  const passwordHash = await bcrypt.hash(password, 12);
+  try {
+    await User.create({
+      name,
+      email,
+      passwordHash,
+      role: "super_admin",
+      isActive: true,
+      accountStatus: "active",
+      activatedAt: new Date(),
+      bootstrapKey: INITIAL_SUPER_ADMIN_BOOTSTRAP_KEY,
+    });
+    console.log("Configured initial Super Admin account created in MongoDB.");
+    return { status: "created" };
+  } catch (error) {
+    if (error?.code === 11000 && error?.keyPattern?.bootstrapKey) {
+      return { status: "skipped_exists" };
+    }
+    if (error?.code === 11000 && error?.keyPattern?.email) {
+      return { status: "email_conflict" };
+    }
+    throw error;
+  }
 }
