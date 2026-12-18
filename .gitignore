@@ -1,0 +1,12 @@
+# Environment files may contain secrets; keep only the sanitized templates.
+**/.env
+**/.env.*
+!**/.env.example
+
+# Dependencies, generated output, and local tooling artifacts.
+**/node_modules/
+**/dist/
+**/coverage/
+*.log
+npm-debug.log*
+
