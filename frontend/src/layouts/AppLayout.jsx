@@ -13,6 +13,7 @@ import AppRoutes from "../routes/AppRoutes";
 export default function AppLayout() {
   const { user, signOut } = useApp();
   const isReceptionist = user?.role === "receptionist";
+  const isDoctor = user?.role === "doctor";
   const isAdmin = isAdminRole(user?.role);
   const isPlatformAdmin = isPlatformAdminRole(user?.role);
   const navigate = useNavigate();

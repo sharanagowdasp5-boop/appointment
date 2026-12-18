@@ -129,7 +129,20 @@ export async function authHandler1(request, response) {
     throw new AppError(409, "An account with this mobile number already exists.");
   }
   const passwordHash = await bcrypt.hash(password, 12);
-  const user = await User.create({ name, email, phone, phoneIdentity, passwordHash, role });
+  let user;
+  try {
+    user = await User.create({ name, email, phone, phoneIdentity, passwordHash, role });
+  } catch (error) {
+    if (error?.code === 11000) {
+      if (error.keyPattern?.email || error.keyValue?.email) {
+        throw new AppError(409, "An account with this email already exists.");
+      }
+      if (error.keyPattern?.phoneIdentity || error.keyValue?.phoneIdentity) {
+        throw new AppError(409, "An account with this mobile number already exists.");
+      }
+    }
+    throw error;
+  }
   try {
     if (role === "patient") {
       await Patient.create({
@@ -158,6 +171,7 @@ export async function authHandler1(request, response) {
     }
   } catch (error) {
     await Doctor.deleteOne({ user: user._id });
+    await Patient.deleteOne({ user: user._id });
     await User.deleteOne({ _id: user._id });
     throw error;
   }
